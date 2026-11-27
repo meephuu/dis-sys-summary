@@ -22,7 +22,8 @@ export interface Chapter {
 }
 
 /** Header kicker: "บทที่ 3" for chapters, the menu group name for extra pages. */
-export const chapterLabel = (c: Chapter) => (c.group === 'extra' ? site.extrasHeading : `บทที่ ${c.no}`)
+export const chapterLabel = (c: Chapter) =>
+  c.group === 'extra' ? site.extrasHeading : typeof c.no === 'number' ? `บทที่ ${c.no}` : c.subtitle
 
 export const findChapter = (id: string) => CHAPTERS.find((c) => c.id === id)
 export const firstReady = () => CHAPTERS.find((c) => c.Content)!

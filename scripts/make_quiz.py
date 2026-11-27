@@ -54,7 +54,7 @@ s1 = [
     "ถ้า offset เป็นลบ เครื่องลูกต้องตั้งนาฬิกาถอยหลังทันที", "ความแม่นยำของ NTP ถูกจำกัดด้วย network delay"], 3,
    "<p>stratum k ซิงก์จาก stratum k−1 (stratum 1 ต่อกับแหล่งเวลา stratum 0) · เลือกรอบที่ delay <b>น้อย</b>สุด · offset ลบต้อง<b>ค่อยๆ ชะลอ</b> ห้ามถอยหลัง · ความแม่นยำจำกัดด้วย network delay เพราะต้องสมมติว่าขาไปเท่ากับขากลับ</p>"),
 ]
-SETS.append({"id": "1", "title": "Time and Ordering", "topic": "บทที่ 1 · Time and Ordering", "by": "แนวข้อสอบ", "questions": s1})
+SETS.append({"id": "8", "title": "Time and Ordering", "topic": "บทที่ 8 · Time and Ordering", "by": "แนวข้อสอบ", "questions": s1})
 
 # ───────────────────────── 2. Coordination ─────────────────────────
 s2 = [
@@ -94,7 +94,7 @@ s2 = [
    ["Centralized", "Lamport's algorithm", "Token ring", "Ricart–Agrawala"], 3,
    "<p>ที่ให้ลำดับ happened-before มีแค่ Lamport (3(N−1)) กับ Ricart–Agrawala (<b>2(N−1)</b>) → R–A ใช้น้อยกว่า · centralized ใช้แค่ 3 แต่เรียงแบบ FIFO ตามลำดับที่มาถึง · token ring เรียงตามลำดับในวง</p>"),
 ]
-SETS.append({"id": "2", "title": "Coordination", "topic": "บทที่ 2 · Coordination", "by": "แนวข้อสอบ", "questions": s2})
+SETS.append({"id": "9", "title": "Coordination", "topic": "บทที่ 9 · Coordination", "by": "แนวข้อสอบ", "questions": s2})
 
 # ───────────────────────── 3. ZooKeeper ─────────────────────────
 s3 = [
@@ -137,7 +137,7 @@ s3 = [
     "load balancer ต้อง polling /services/api ทุกวินาทีจึงจะรู้", "ZooKeeper ย้าย znode ของ host-b ไปให้ instance อื่นแทน"], 1,
    "<p>เพราะเป็น <b>ephemeral</b> จึงหายเองเมื่อ session หมดอายุ → watcher ได้รับแจ้ง → list ใหม่ (และตั้ง watch ใหม่เพราะ one-shot) → เลิกส่ง request ไป host-b</p>"),
 ]
-SETS.append({"id": "3", "title": "ZooKeeper", "topic": "บทที่ 3 · ZooKeeper", "by": "แนวข้อสอบ", "questions": s3})
+SETS.append({"id": "10", "title": "ZooKeeper", "topic": "บทที่ 10 · ZooKeeper", "by": "แนวข้อสอบ", "questions": s3})
 
 # ───────────────────────── 4. Consistency ─────────────────────────
 s4 = [
@@ -176,7 +176,7 @@ s4 = [
     "linearizability เกี่ยวกับ read/write เดี่ยวบน object เดียว (เหมือนมีสำเนาเดียว เคารพเวลาจริง) ส่วน serializability เกี่ยวกับผลของทั้ง transaction", "linearizability อ่อนกว่า eventual consistency"], 2,
    "<p>สไลด์เตือนว่าอย่าสับสน: <b>serializability</b> = transaction ทั้งก้อน (isolation) · <b>linearizability</b> = single read/write บน object เดียว และเป็นโมเดลที่แรงที่สุดในกลุ่ม data-centric</p>"),
 ]
-SETS.append({"id": "4", "title": "Consistency", "topic": "บทที่ 4 · Consistency", "by": "แนวข้อสอบ", "questions": s4})
+SETS.append({"id": "11", "title": "Consistency", "topic": "บทที่ 11 · Consistency", "by": "แนวข้อสอบ", "questions": s4})
 
 # ───────────────────────── 5. Leaderless ─────────────────────────
 s5 = [
@@ -218,7 +218,7 @@ s5 = [
    ["Cassandra ด้วย consistency level QUORUM", "Dynamo ด้วย sloppy quorum", "บริการที่ใช้ consensus เช่น ZooKeeper / etcd (Zab, Raft)", "last write wins"], 2,
    "<p>สไลด์สรุปว่า <b>ทั้ง Dynamo และ Cassandra ทำ compare-and-set ด้วย quorum อย่างเดียวไม่ได้ ต้องใช้ consensus</b> · unique username เป็น use case ของ linearizability</p>"),
 ]
-SETS.append({"id": "5", "title": "Leaderless Data Stores", "topic": "บทที่ 5 · Leaderless Data Stores", "by": "แนวข้อสอบ", "questions": s5})
+SETS.append({"id": "12", "title": "Leaderless Data Stores", "topic": "บทที่ 12 · Leaderless Data Stores", "by": "แนวข้อสอบ", "questions": s5})
 
 # ───────────────────────── 6. Consensus ─────────────────────────
 raft_q5 = tbl(["server", "index 1", "index 2", "index 3", "สถานะ"], [
@@ -265,7 +265,7 @@ s6 = [
     "ต้องรอ Z1 กลับมาเพราะเป็นเจ้าของ epoch 1", "Z2 เป็น leader แต่ write (1, 6) และ (1, 7) จะถูกลบ"], 1,
    "<p>Zab: <b>zxid สูงสุดชนะ</b> (มีข้อมูล committed ครบที่สุด) → Z2 · leader ใหม่ซิงก์ Z3 ให้ครบก่อนเริ่มรับงาน แล้วเริ่ม <b>epoch ใหม่ (2)</b> zxid = (epoch, counter) · committed write ต้องไม่หาย</p>"),
 ]
-SETS.append({"id": "6", "title": "Consensus", "topic": "บทที่ 6 · Consensus", "by": "แนวข้อสอบ", "questions": s6})
+SETS.append({"id": "13", "title": "Consensus", "topic": "บทที่ 13 · Consensus", "by": "แนวข้อสอบ", "questions": s6})
 
 # ───────────────────────── 7. Assignment ─────────────────────────
 s7 = [
@@ -309,12 +309,12 @@ s7 = [
     "เมื่อได้รับ notification ให้ถือว่าตัวเองได้ lock ทันทีโดยไม่ต้อง list children ใหม่", "release ทำโดยลบ znode ของตัวเอง ซึ่งปลุกเฉพาะตัวถัดไป"], 2,
    "<p>notification แปลว่า <b>\"ไปดูใหม่\"</b> ต้อง get_children ใหม่ทุกครั้ง เพราะ predecessor ที่หายไปอาจเป็น waiter ที่ crash ไม่ใช่ผู้ถือ lock (A2 คำถาม 3)</p>"),
 ]
-SETS.append({"id": "7", "title": "Assignment (HW1)", "topic": "บทที่ 7 · Assignment: ZooKeeper locks", "by": "แนวข้อสอบ", "questions": s7})
+SETS.append({"id": "A", "title": "Assignment (HW1)", "topic": "Assignment (A) · ZooKeeper locks", "by": "แนวข้อสอบ", "questions": s7})
 
 import re
 for st in SETS:
     import random
-    rng = random.Random(int(st["id"]) * 7919)
+    rng = random.Random((SETS.index(st) + 1) * 7919)
     pool = [0, 1, 2, 3] * 3
     for qq in st["questions"]:
         if qq["_keep"]:

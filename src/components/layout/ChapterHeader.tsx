@@ -13,7 +13,7 @@ export function ChapterHeader({ chapter }: { chapter: Chapter }) {
           {chapter.no}
         </div>
         <div className={styles.text}>
-          <div className={styles.kicker}>{extra ? chapterLabel(chapter) : `Chapter ${chapter.no}`}</div>
+          <div className={styles.kicker}>{extra || typeof chapter.no !== 'number' ? chapterLabel(chapter) : `Chapter ${chapter.no}`}</div>
           <h1 className={styles.title}>{chapter.title}</h1>
         </div>
       </div>

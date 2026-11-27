@@ -37,7 +37,7 @@
 |---|---|
 | **Safety** | มี process อยู่ใน CS ได้**ไม่เกินหนึ่งตัว** |
 | **Liveness** | ทุกคำขอได้เข้าสักวัน → **ไม่มี deadlock และไม่มี starvation** |
-| **Ordering** | ให้เข้าตามลำดับ **happened-before** ของคำขอ (ขอก่อนได้ก่อน ตามบทที่ 1) |
+| **Ordering** | ให้เข้าตามลำดับ **happened-before** ของคำขอ (ขอก่อนได้ก่อน ตามบทที่ 8) |
 | **Efficiency** | จำนวนข้อความต่อการเข้า+ออก 1 ครั้ง และ **delay ก่อนเข้า** (นับเป็นจำนวนเวลาส่งข้อความ) |
 
 ### สองตระกูลของอัลกอริทึม
@@ -85,7 +85,7 @@
 
 ## Lamport's mutual exclusion algorithm
 
-ทุก process เก็บ **request queue เรียงตาม (timestamp, ID)** (Lamport clock + ตัดสินเสมอด้วย ID แบบ total order ในบทที่ 1)
+ทุก process เก็บ **request queue เรียงตาม (timestamp, ID)** (Lamport clock + ตัดสินเสมอด้วย ID แบบ total order ในบทที่ 8)
 
 <Compare>
 
@@ -307,7 +307,7 @@ P0 ขอด้วย ts = 8, P2 ขอด้วย ts = 12, P1 ไม่ได�
 
 ## Coordination ในทางปฏิบัติ
 
-distributed lock และ leader election ในระบบจริง**มักใช้ coordination service** เช่น **Apache ZooKeeper** และ **etcd** ซึ่งภายนอกให้บริการแบบ centralized กับ client แต่ภายในรันเป็นระบบกระจาย 3–5 node ที่ใช้ **consensus** เพื่อทนความผิดพลาด (บทที่ 3 และ 6)
+distributed lock และ leader election ในระบบจริง**มักใช้ coordination service** เช่น **Apache ZooKeeper** และ **etcd** ซึ่งภายนอกให้บริการแบบ centralized กับ client แต่ภายในรันเป็นระบบกระจาย 3–5 node ที่ใช้ **consensus** เพื่อทนความผิดพลาด (บทที่ 10 และ 6)
 
 <Figure src="w9-zk-service" caption="ZooKeeper service: server หลายตัว (มี leader) ให้บริการ client จำนวนมาก" width={520} />
 
@@ -326,10 +326,10 @@ distributed lock และ leader election ในระบบจริง**ม�
 
 <Tip title="บทต่อไป">
 
-แทนที่จะเขียนอัลกอริทึมเหล่านี้เอง (ซึ่งยากและพังง่าย) บทที่ 3 จะใช้ **ZooKeeper** เป็นบริการ coordination สำเร็จรูป: lock ด้วย ephemeral sequential znode ก็คือ "คิวของ centralized ME" ที่ถูกเก็บไว้ใน ZooKeeper นั่นเอง
+แทนที่จะเขียนอัลกอริทึมเหล่านี้เอง (ซึ่งยากและพังง่าย) บทที่ 10 จะใช้ **ZooKeeper** เป็นบริการ coordination สำเร็จรูป: lock ด้วย ephemeral sequential znode ก็คือ "คิวของ centralized ME" ที่ถูกเก็บไว้ใน ZooKeeper นั่นเอง
 
 </Tip>
 
 ## โจทย์ท้ายบท (แนวข้อสอบ)
 
-<QuizSet id="2" standalone />
+<QuizSet id="9" standalone />

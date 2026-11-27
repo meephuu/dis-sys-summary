@@ -16,13 +16,13 @@
 
 | ไฟล์ | เนื้อหา | ใช้ทำบท |
 |---|---|---|
-| `Week8_Time_and_Ordering-*.pdf` (19 หน้า) | clock, NTP, happened-before, Lamport, vector | 1 `01-time` |
-| `Week9_Coordination-*.pdf` (14) | mutual exclusion 4 แบบ, Bully, Ring | 2 `02-coordination` |
-| `Week10_ZooKeeper-*.pdf` (15) | znode, watch, version, lock v1/v2, recipes, ensemble | 3 `03-zookeeper` |
-| `Week11_Consistency-*.pdf` (14) | linearizable, sequential, causal, eventual, client-centric, ZK | 4 `04-consistency` |
-| `Week12_Leaderless_Data_Stores-*.pdf` (10) | quorum, CAP, Dynamo, Cassandra | 5 `05-leaderless` |
-| `Week13_Consensus-*.pdf` (12) | majority, epoch, Raft, Zab | 6 `06-consensus` |
-| `hw/hw1_coordination/` + `hw/lock.py` + `hw/report_hw1.pdf` | การบ้าน ZooKeeper lock (ตัวเลขผลทดลองจากรายงานกลุ่ม) | 7 `07-assignment` |
+| `Week8_Time_and_Ordering-*.pdf` (19 หน้า) | clock, NTP, happened-before, Lamport, vector | 8 `01-time` |
+| `Week9_Coordination-*.pdf` (14) | mutual exclusion 4 แบบ, Bully, Ring | 9 `02-coordination` |
+| `Week10_ZooKeeper-*.pdf` (15) | znode, watch, version, lock v1/v2, recipes, ensemble | 10 `03-zookeeper` |
+| `Week11_Consistency-*.pdf` (14) | linearizable, sequential, causal, eventual, client-centric, ZK | 11 `04-consistency` |
+| `Week12_Leaderless_Data_Stores-*.pdf` (10) | quorum, CAP, Dynamo, Cassandra | 12 `05-leaderless` |
+| `Week13_Consensus-*.pdf` (12) | majority, epoch, Raft, Zab | 13 `06-consensus` |
+| `hw/hw1_coordination/` + `hw/lock.py` + `hw/report_hw1.pdf` | การบ้าน ZooKeeper lock (ตัวเลขผลทดลองจากรายงานกลุ่ม) | A `07-assignment` |
 | `2110318_Final_2026_Sample_Questions_*.pdf` | ข้อสอบตัวอย่าง 6 ข้อ (บทละ 1) + เฉลย C A B D B A | แทรกเป็น Example ในแต่ละบท + แบบโจทย์ท้ายบท |
 
 **ขอบเขตสอบ:** Lecture 8–13 และ assignment
@@ -38,7 +38,7 @@
 - ใส่ตัวอย่างจากเอกสารครบพร้อมเฉลย และโยงข้อสอบเก่าเมื่อเกี่ยวข้อง
 - รูปจากสไลด์: `<Figure src="…" caption="…" />` (ไฟล์ใน `src/assets/slides/`)
 - widget เล่นได้ 2–3 ตัวต่อบท (เฉพาะเรื่องที่เห็นภาพแล้วเข้าใจขึ้นจริง)
-- ปิดบทด้วย `## สรุปท้ายบท` (ตาราง + `<Tip title="บทต่อไป">`) แล้ว `## โจทย์ท้ายบท (แนวข้อสอบ)` = `<QuizSet id="N" standalone />` (MCQ 10 ข้อ แนวข้อสอบตัวอย่าง มีเฉลยละเอียด)
+- ปิดบทด้วย `## สรุปท้ายบท` (ตาราง + `<Tip title="บทต่อไป">`) แล้ว `## โจทย์ท้ายบท (แนวข้อสอบ)` = `<QuizSet id="8…13 | A" standalone />` (MCQ 10 ข้อ แนวข้อสอบตัวอย่าง มีเฉลยละเอียด)
 - โจทย์ทั้งหมดสร้างจากสคริปต์ (ดู HANDOFF.md) → `src/chapters/quiz/questions.json` ฟิลด์ `explain` (HTML) แสดงหลังตอบ
 - widget ของวิชานี้อยู่ `src/components/interactive/ds/` (SVG + React, สีจาก CSS var, สไตล์รวมใน `ds.module.css`)
 - รายละเอียด component ทั้งหมด: `docs/components.md` · ฟีเจอร์ทั้งหมดของ template: `FEATURES.md`
@@ -99,6 +99,7 @@ scripts เรียก `node node_modules/vite/bin/vite.js` ตรงๆ เพ
 - dark mode พื้นหลังดำ (วิชานี้ตั้ง `mode: 'dark'`, `--bg: #000000`)
 - สีประจำบทจาก palette ของเจ้าของ: Navy Electric #390099 → Electric Violet (เพิ่มเป็นสีที่ 6) → Dark Raspberry #9E0059 → Hot Fuchsia #FF0054 → Blaze Orange #FF5400 → Amber Gold #FFBD00 · สีมืดถูกยกให้สว่างขึ้นเพื่ออ่านบนพื้นดำได้ (ค่าจริงใน `PALETTE` ของ `site.config.ts`) · บท Assignment ใช้ lilac อ่อน · ชื่อเว็บ DIS SYS ไล่สีตาม palette
 - ท้ายทุกบทเป็น MCQ ไม่เกิน 10 ข้อแนวข้อสอบตัวอย่าง + มี Cheat Sheet + หน้ารวมโจทย์ (Q)
-- Assignment แยกเป็นบทของตัวเอง (บทที่ 7)
+- เลขบท = เลข Lecture (8–13) · Assignment แยกเป็นหน้า A
+- กล่อง `<Tip>` สีฟ้า
 - เก็บในเครื่องอย่างเดียว ยังไม่ push / deploy
 - ไอเดียที่พักไว้: ไฮไลท์ข้อความด้วยคลิกขวา (localStorage; sync ข้ามเครื่องต้องมี backend)

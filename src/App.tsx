@@ -27,7 +27,7 @@ export default function App() {
   return (
     <AppShell chapter={chapter} headings={headings}>
       <ChapterHeader chapter={chapter} />
-      <article className="prose" ref={contentRef} key={chapter.id}>
+      <article className="prose" data-group={chapter.group ?? 'lesson'} ref={contentRef} key={chapter.id}>
         {Content ? (
           <Suspense fallback={<p className="small">กำลังโหลด…</p>}>
             <Content components={mdxComponents} />

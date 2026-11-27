@@ -101,3 +101,8 @@
   max-width: 100%;
   overflow-x: auto;
 }
+
+/* extra pages (cheat sheet, quiz) use their own heading names, no section numbers */
+.prose[data-group='extra'] h2::before {
+  content: none;
+}

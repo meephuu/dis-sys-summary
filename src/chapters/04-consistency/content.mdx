@@ -137,7 +137,7 @@ sequential ไม่สนเวลาจริง แค่ต้องรั�
 
 - ถ้า event B **เป็นผลมาจาก** event A → ทุก process ต้องเห็น A ก่อน B
 - operation ที่ไม่เกี่ยวกันเชิง causal (concurrent) เห็นลำดับไหนก็ได้
-- ติดตามความสัมพันธ์ด้วย **vector clock** (บทที่ 1)
+- ติดตามความสัมพันธ์ด้วย **vector clock** (บทที่ 8)
 - ให้แค่ **partial order** (ไม่ใช่ total order แบบ linearizability / sequential)
 
 **ใช้กับ:** แชตและ comment thread → สิ่งที่สำคัญมีแค่ลำดับเหตุ–ผล (ต้องเห็นคำถามก่อนคำตอบ)
@@ -263,10 +263,10 @@ ZooKeeper **ไม่ใช่ linearizable ทั้งระบบ** (เพ�
 
 <Tip title="บทต่อไป">
 
-บทที่ 5 ดูระบบจริงที่**เลือกความพร้อมใช้งาน (availability) เหนือ consistency**: Dynamo และ Cassandra ที่เป็น leaderless ใช้ quorum, ยอมให้ข้อมูลขัดกันชั่วคราว แล้วค่อยแก้ทีหลัง (eventual consistency) และทฤษฎี CAP ที่อธิบายว่าทำไมต้องเลือก
+บทที่ 12 ดูระบบจริงที่**เลือกความพร้อมใช้งาน (availability) เหนือ consistency**: Dynamo และ Cassandra ที่เป็น leaderless ใช้ quorum, ยอมให้ข้อมูลขัดกันชั่วคราว แล้วค่อยแก้ทีหลัง (eventual consistency) และทฤษฎี CAP ที่อธิบายว่าทำไมต้องเลือก
 
 </Tip>
 
 ## โจทย์ท้ายบท (แนวข้อสอบ)
 
-<QuizSet id="4" standalone />
+<QuizSet id="11" standalone />

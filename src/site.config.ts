@@ -58,7 +58,9 @@ export const theme: ThemeConfig = {
   base: 'neutral',
   mode: 'dark',
   overrides: {
-    dark: { '--bg': '#000000', '--surface': '#0f0f12', '--surface-2': '#18181d', '--border': '#26262d' },
+    light: { '--tip': '#1f6fd1', '--tip-soft': '#eaf2fc' },
+    // <Tip> boxes are blue (owner's choice)
+    dark: { '--bg': '#000000', '--surface': '#0f0f12', '--surface-2': '#18181d', '--border': '#26262d', '--tip': '#4da3ff', '--tip-soft': '#0c1726' },
   },
 }
 
@@ -67,7 +69,7 @@ export const theme: ThemeConfig = {
 export const CHAPTERS: Chapter[] = [
   {
     id: 'time',
-    no: 1,
+    no: 8,
     title: 'Time and Ordering',
     subtitle: 'Time & Ordering',
     source: 'Lecture 8: Time and Ordering',
@@ -77,7 +79,7 @@ export const CHAPTERS: Chapter[] = [
   },
   {
     id: 'coordination',
-    no: 2,
+    no: 9,
     title: 'Coordination',
     subtitle: 'Coordination',
     source: 'Lecture 9: Coordination',
@@ -87,7 +89,7 @@ export const CHAPTERS: Chapter[] = [
   },
   {
     id: 'zookeeper',
-    no: 3,
+    no: 10,
     title: 'ZooKeeper: Coordination as a Service',
     subtitle: 'ZooKeeper',
     source: 'Lecture 10: ZooKeeper',
@@ -97,7 +99,7 @@ export const CHAPTERS: Chapter[] = [
   },
   {
     id: 'consistency',
-    no: 4,
+    no: 11,
     title: 'Consistency',
     subtitle: 'Consistency',
     source: 'Lecture 11: Consistency',
@@ -107,7 +109,7 @@ export const CHAPTERS: Chapter[] = [
   },
   {
     id: 'leaderless',
-    no: 5,
+    no: 12,
     title: 'Case Study: Leaderless Data Stores',
     subtitle: 'Leaderless Data Stores',
     source: 'Lecture 12: Leaderless Data Stores',
@@ -117,7 +119,7 @@ export const CHAPTERS: Chapter[] = [
   },
   {
     id: 'consensus',
-    no: 6,
+    no: 13,
     title: 'Consensus',
     subtitle: 'Consensus',
     source: 'Lecture 13: Consensus',
@@ -127,7 +129,7 @@ export const CHAPTERS: Chapter[] = [
   },
   {
     id: 'assignment',
-    no: 7,
+    no: 'A',
     title: 'Assignment: Coordination with ZooKeeper',
     subtitle: 'Assignment (HW1)',
     source: 'hw1_coordination (handout + lock.py + report)',

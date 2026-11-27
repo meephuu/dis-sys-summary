@@ -30,7 +30,7 @@ process หนึ่งตัวหรือมากกว่า**เสนอ�
 ## หัวใจ: majority ที่ซ้อนกัน
 
 - consensus ต้องใช้ **strict majority** ของ node ในการตัดสินอะไรก็ตาม
-- **2f + 1 node ทน crash ได้ f ตัว**: 3 node ทน 1 · 5 node ทน 2 (ZooKeeper บทที่ 3)
+- **2f + 1 node ทน crash ได้ f ตัว**: 3 node ทน 1 · 5 node ทน 2 (ZooKeeper บทที่ 10)
 - **majority สองกลุ่มใดๆ ต้องมี node ร่วมกันอย่างน้อยหนึ่งตัว** เช่น ใน 5 node \{A, B, C\} กับ \{C, D, E\} มี C ร่วม
 - ดังนั้น**ทุกการตัดสินใจใหม่จะไปถึงอย่างน้อยหนึ่ง node ที่เห็นการตัดสินใจก่อนหน้า**
 - **ทำไมสำคัญ:** การตัดสินใจ "อยู่รอด" แม้ node ที่ตัดสินจะตายไป การโหวตครั้งหลังจึง**ลบล้างของเดิมไม่ได้**
@@ -169,14 +169,14 @@ S4 มี log [1] · S2, S3 มี [1, 1] → term สุดท้ายเท�
 
 <Tip>
 
-**leader ที่ถูกตัดขาดไปไม่ถึง majority ได้ จึง commit อะไรไม่ได้เลย** → client ที่เขียนผ่าน S1 จะไม่ได้รับ OK (ไม่เกิด split brain ที่ข้อมูลเสียหาย ต่างจาก Bully ในบทที่ 2) ลองในตัวจำลองด้านบน preset "isolated leader"
+**leader ที่ถูกตัดขาดไปไม่ถึง majority ได้ จึง commit อะไรไม่ได้เลย** → client ที่เขียนผ่าน S1 จะไม่ได้รับ OK (ไม่เกิด split brain ที่ข้อมูลเสียหาย ต่างจาก Bully ในบทที่ 9) ลองในตัวจำลองด้านบน preset "isolated leader"
 
 </Tip>
 
 ## Zab: consensus ของ ZooKeeper
 
 - ทุก write ของ znode ได้ **zxid = (epoch, counter)** และต้องได้ **ACK จาก majority**
-- เลือก leader ใหม่: **zxid สูงสุดชนะ** (ข้อมูลใหม่ที่สุด เหมือนกฎ log up-to-date ของ Raft และ tx ในบทที่ 3)
+- เลือก leader ใหม่: **zxid สูงสุดชนะ** (ข้อมูลใหม่ที่สุด เหมือนกฎ log up-to-date ของ Raft และ tx ในบทที่ 10)
 
 <Figure src="w13-zab" caption="lock ของ client A อยู่รอดแม้ leader crash" width={720} />
 
@@ -228,4 +228,4 @@ S4 มี log [1] · S2, S3 มี [1, 1] → term สุดท้ายเท�
 
 ## โจทย์ท้ายบท (แนวข้อสอบ)
 
-<QuizSet id="6" standalone />
+<QuizSet id="13" standalone />

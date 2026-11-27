@@ -105,7 +105,7 @@ export function AppShell({ chapter, headings, children }: Props) {
           ☰
         </button>
         <span className={styles.topTitle}>
-          {chapter.group === 'extra' ? chapter.subtitle : `${chapterLabel(chapter)} · ${chapter.subtitle}`}
+          {chapter.group === 'extra' || typeof chapter.no !== 'number' ? chapter.subtitle : `${chapterLabel(chapter)} · ${chapter.subtitle}`}
         </span>
       </div>
       {open && <div className={styles.scrim} onClick={close} />}

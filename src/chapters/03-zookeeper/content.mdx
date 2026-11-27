@@ -167,9 +167,9 @@ znode `/config` มี version = 5 ไคลเอนต์ C1 และ C2 อ�
 | lock-0000000005 | watch 04 |
 | lock-0000000006 | watch 05 |
 
-<Tip title="เชื่อมกับบทที่ 2">
+<Tip title="เชื่อมกับบทที่ 9">
 
-ลำดับ znode แบบ sequential นี้ก็คือ **request queue ของ centralized mutual exclusion** (บทที่ 2) ที่ถูกเก็บไว้ใน ZooKeeper นั่นเอง (FIFO ตามเลขที่ได้)
+ลำดับ znode แบบ sequential นี้ก็คือ **request queue ของ centralized mutual exclusion** (บทที่ 9) ที่ถูกเก็บไว้ใน ZooKeeper นั่นเอง (FIFO ตามเลขที่ได้)
 
 </Tip>
 
@@ -240,7 +240,7 @@ host-b crash → `/services/api/host-b` หายไปเอง (ephemeral) →
 - **Read → server ที่ client ต่ออยู่ตอบเองเลย** เร็ว แต่**อาจได้ค่าเก่า (stale) เล็กน้อย**
 - ทำงานได้ตราบที่ **majority ยังอยู่**: 3 server ทนเสียได้ 1 · 5 server ทนเสียได้ 2
 - การเลือก leader ของ ensemble **≠** recipe leader election ข้างบน (recipe ข้างบนคือให้ client ใช้ ZooKeeper เลือก leader ของ client เอง)
-- การทำให้สำเนาเหมือนกันทุกตัวใช้โปรโตคอล **Zab** (บทที่ 6)
+- การทำให้สำเนาเหมือนกันทุกตัวใช้โปรโตคอล **Zab** (บทที่ 13)
 
 ### Leader election ภายใน ensemble
 
@@ -284,10 +284,10 @@ zxid ของ s1 = 6 สูงสุด (ข้อมูลใหม่สุ�
 
 <Tip title="บทต่อไป">
 
-read ของ ZooKeeper อาจได้ค่าเก่า แล้ว "ถูกต้อง" แค่ไหนถึงจะพอ? บทที่ 4 นิยาม **consistency model** ต่างๆ และสรุปว่า ZooKeeper ให้ **sequential consistency**
+read ของ ZooKeeper อาจได้ค่าเก่า แล้ว "ถูกต้อง" แค่ไหนถึงจะพอ? บทที่ 11 นิยาม **consistency model** ต่างๆ และสรุปว่า ZooKeeper ให้ **sequential consistency**
 
 </Tip>
 
 ## โจทย์ท้ายบท (แนวข้อสอบ)
 
-<QuizSet id="3" standalone />
+<QuizSet id="10" standalone />

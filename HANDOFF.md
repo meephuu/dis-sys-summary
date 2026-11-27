@@ -6,13 +6,13 @@
 
 | # | id | บท | เอกสาร | widget | สถานะ |
 |---|---|---|---|---|---|
-| 1 | `time` | Time and Ordering | Week8 | DriftSim, ClockSync, ClockLab | ✅ |
-| 2 | `coordination` | Coordination | Week9 | RicartAgrawala, MutexCompare, ElectionSim | ✅ |
-| 3 | `zookeeper` | ZooKeeper | Week10 | ZkVersionSim, ZkLockSim | ✅ |
-| 4 | `consistency` | Consistency | Week11 | ConsistencyChecker (5 สถานการณ์) | ✅ |
-| 5 | `leaderless` | Leaderless Data Stores | Week12 | QuorumViz, DynamoRing, VersionClocks | ✅ |
-| 6 | `consensus` | Consensus | Week13 | MajorityViz, RaftSim | ✅ |
-| 7 | `assignment` | Assignment (HW1) | hw1 handout, lock.py, report_hw1.pdf | LostUpdateSim, ZkLockSim (v2), LockCrashTimeline | ✅ |
+| 8 | `time` | Time and Ordering | Week8 | DriftSim, ClockSync, ClockLab | ✅ |
+| 9 | `coordination` | Coordination | Week9 | RicartAgrawala, MutexCompare, ElectionSim | ✅ |
+| 10 | `zookeeper` | ZooKeeper | Week10 | ZkVersionSim, ZkLockSim | ✅ |
+| 11 | `consistency` | Consistency | Week11 | ConsistencyChecker (5 สถานการณ์) | ✅ |
+| 12 | `leaderless` | Leaderless Data Stores | Week12 | QuorumViz, DynamoRing, VersionClocks | ✅ |
+| 13 | `consensus` | Consensus | Week13 | MajorityViz, RaftSim | ✅ |
+| A | `assignment` | Assignment (HW1) | hw1 handout, lock.py, report_hw1.pdf | LostUpdateSim, ZkLockSim (v2), LockCrashTimeline | ✅ |
 | C | `cheat-sheet` | Cheat Sheet | ทุกบท | – | ✅ |
 | Q | `quiz` | Practice Quiz (รวม 7 ชุด × 10 ข้อ) | – | QuizOverview | ✅ |
 
@@ -21,7 +21,7 @@
 ## ตั้งค่าเริ่มต้น
 
 - [x] `site` ใน `src/site.config.ts` และ `<title>` ใน `index.html`
-- [x] ธีม: dark, พื้นดำ, สีประจำบท 6 สี (+ lilac บท 7) ใน `PALETTE`
+- [x] ธีม: dark, พื้นดำ, สีประจำบท 6 สี (+ lilac หน้า A) ใน `PALETTE`
 - [x] `site.brand` = DIS SYS (ไล่สีตาม palette ใน `AppShell.module.css`)
 - [x] หน้าควิซ + โจทย์ใน `src/chapters/quiz/questions.json` (สร้างจาก `scripts/make_quiz.py`)
 - [x] `floatingPanel` = `src/components/panel/dsTabs.tsx` (สูตรหลัก, คำนวณ NTP, คำนวณ quorum, ตาราง consistency)
@@ -30,6 +30,9 @@
 - [ ] GitHub repo + Pages (เจ้าของเลือกเก็บในเครื่องก่อน)
 
 ## บันทึกงานล่าสุด (2026-11-27)
+
+- เลขบทตรงกับเลข Lecture (8–13) ส่วน Assignment ใช้ `no: 'A'` (หัวบทและแถบบนมือถือใช้ subtitle แทน "บทที่ A") · id ของชุดโจทย์ก็เป็น 8–13 และ A · หน้าเสริม (C, Q) ไม่มีเลขนำหน้าหัวข้อ `##`
+- กล่อง `<Tip>` เป็นสีฟ้า (override `--tip` ใน `theme.overrides`)
 
 - เขียนครบ 7 บท + Cheat Sheet + Practice Quiz ในเซสชันเดียว อ่านสไลด์ทุกหน้าเป็นภาพ (สไลด์ภาษาอังกฤษดึง text ได้ ส่วนข้อสอบตัวอย่างและใบงาน HW1 เป็นภาษาไทยต้องอ่านจากภาพ)
 - รูปประกอบ 42 รูปครอปจากสไลด์ที่ 150 dpi อยู่ใน `src/assets/slides/` (ชื่อ `w8-…` ถึง `w13-…`, `hw-setup`)

@@ -135,7 +135,7 @@ partition เกิดขึ้นแน่ๆ ในระบบจริง (�
 
 - ตอน partition: write ผ่าน node ใดก็ได้ที่ติดต่อได้ (**sloppy quorum**)
 - replica อาจไม่ตรงกันชั่วขณะ → เสีย linearizability
-- สุดท้าย replica ลู่เข้าหากัน: **eventual consistency** (บทที่ 4)
+- สุดท้าย replica ลู่เข้าหากัน: **eventual consistency** (บทที่ 11)
 
 ## Dynamo: จัดการเมื่อ replica ล่ม
 
@@ -187,7 +187,7 @@ version D2([Sx,2]) = \{milk\} · client หนึ่งเขียนผ่า�
 - **Consistency level:** แต่ละ query เลือกได้ว่าจะรอ **ONE**, **QUORUM** (majority) หรือ **ALL** replica
 - **Conflict resolution: last write wins (LWW) ไม่มี vector clock**
   - write แต่ละครั้งติด **timestamp จากนาฬิกาจริง (wall-clock)** · สอง write ไปที่ข้อมูลเดียวกันอาจรายงานว่าสำเร็จทั้งคู่ แต่เก็บไว้**เฉพาะตัวที่ "ใหม่" กว่า**
-  - **นาฬิกาอาจเพี้ยน (skew) → write ที่เกิดทีหลังจริงอาจแพ้ได้** (ตัวอย่าง x = 1 vs x = 2 ในบทที่ 1)
+  - **นาฬิกาอาจเพี้ยน (skew) → write ที่เกิดทีหลังจริงอาจแพ้ได้** (ตัวอย่าง x = 1 vs x = 2 ในบทที่ 8)
 
 <Figure src="w8-lww" caption="LWW ทำให้ write ของ client B ที่เกิดทีหลังหายไป เพราะ Node 3 นาฬิกาช้ากว่า" width={520} />
 
@@ -213,7 +213,7 @@ version D2([Sx,2]) = \{milk\} · client หนึ่งเขียนผ่า�
 
 <Warn title="ทั้ง Dynamo และ Cassandra ทำ compare-and-set ไม่ได้ด้วย quorum อย่างเดียว">
 
-การทำ operation แบบมีเงื่อนไข (เช่น สร้าง username ถ้ายังไม่มีคนใช้, compare-and-set) ต้องการ **consensus** (บทที่ 6) ไม่ใช่แค่ quorum
+การทำ operation แบบมีเงื่อนไข (เช่น สร้าง username ถ้ายังไม่มีคนใช้, compare-and-set) ต้องการ **consensus** (บทที่ 13) ไม่ใช่แค่ quorum
 
 </Warn>
 
@@ -231,10 +231,10 @@ version D2([Sx,2]) = \{milk\} · client หนึ่งเขียนผ่า�
 
 <Tip title="บทต่อไป">
 
-ถ้าต้องการให้ทุก node **ตกลงกันได้จริง** (เช่น ใครถือ lock, ลำดับ write ที่ทุกคนเห็นตรงกัน) แม้มีเครื่องพัง ต้องใช้ **consensus** บทที่ 6 อธิบาย Raft และ Zab ที่อยู่เบื้องหลัง ZooKeeper และ etcd
+ถ้าต้องการให้ทุก node **ตกลงกันได้จริง** (เช่น ใครถือ lock, ลำดับ write ที่ทุกคนเห็นตรงกัน) แม้มีเครื่องพัง ต้องใช้ **consensus** บทที่ 13 อธิบาย Raft และ Zab ที่อยู่เบื้องหลัง ZooKeeper และ etcd
 
 </Tip>
 
 ## โจทย์ท้ายบท (แนวข้อสอบ)
 
-<QuizSet id="5" standalone />
+<QuizSet id="12" standalone />
