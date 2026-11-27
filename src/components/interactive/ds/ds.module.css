@@ -1,0 +1,345 @@
+/* Shared styles for the Distributed Systems widgets (SVG diagrams, small tables, node bubbles). */
+
+.svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 8px 0 4px;
+  overflow: visible;
+  font-family: inherit;
+  user-select: none;
+}
+.svg text {
+  font-family: inherit;
+}
+
+/* timelines */
+.axis {
+  stroke: var(--muted);
+  stroke-width: 1.4;
+}
+.axisLabel {
+  fill: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.tick {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.small {
+  fill: var(--muted);
+  font-size: 12.5px;
+}
+.label {
+  fill: var(--text);
+  font-size: 13.5px;
+}
+.accentText {
+  fill: var(--accent);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.warnText {
+  fill: var(--warn);
+  font-size: 13px;
+  font-weight: 600;
+}
+.okText {
+  fill: var(--ex);
+  font-size: 13px;
+  font-weight: 600;
+}
+.arrow {
+  stroke: var(--accent);
+  stroke-width: 1.8;
+  fill: none;
+}
+.arrowMuted {
+  stroke: var(--muted);
+  stroke-width: 1.4;
+  fill: none;
+  stroke-dasharray: 4 3;
+}
+.arrowOk {
+  stroke: var(--ex);
+  stroke-width: 1.8;
+  fill: none;
+}
+.arrowWarn {
+  stroke: var(--warn);
+  stroke-width: 1.8;
+  fill: none;
+}
+.dash {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.event {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 2;
+  cursor: pointer;
+}
+.event:hover {
+  stroke: var(--text);
+}
+.eventSel {
+  fill: var(--text);
+  stroke: var(--accent);
+  stroke-width: 3;
+  cursor: pointer;
+}
+.band {
+  fill: color-mix(in srgb, var(--accent) 14%, transparent);
+  stroke: color-mix(in srgb, var(--accent) 55%, transparent);
+  stroke-width: 1;
+}
+
+/* nodes (servers / processes) drawn as circles */
+.node {
+  fill: var(--surface-2);
+  stroke: var(--border);
+  stroke-width: 2;
+  cursor: pointer;
+  transition: fill 0.15s, stroke 0.15s;
+}
+.node:hover {
+  stroke: var(--muted);
+}
+.nodeOn {
+  fill: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  stroke: var(--accent);
+  stroke-width: 2.4;
+  cursor: pointer;
+}
+.nodeLead {
+  fill: var(--accent);
+  stroke: var(--accent);
+  stroke-width: 2.4;
+  cursor: pointer;
+}
+.nodeDown {
+  fill: transparent;
+  stroke: var(--border);
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+  cursor: pointer;
+}
+.nodeText {
+  fill: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  pointer-events: none;
+}
+.nodeTextDark {
+  fill: var(--bg);
+  font-size: 14px;
+  font-weight: 700;
+  pointer-events: none;
+}
+.nodeTextDown {
+  fill: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+  pointer-events: none;
+  text-decoration: line-through;
+}
+
+/* small data tables inside widgets */
+.tableWrap {
+  overflow-x: auto;
+  margin: 8px 0;
+}
+.table {
+  border-collapse: collapse;
+  font-size: 14px;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.table th,
+.table td {
+  border: 1px solid var(--border);
+  padding: 5px 8px;
+  text-align: center;
+  white-space: nowrap;
+}
+.table th {
+  background: var(--surface-2);
+  font-weight: 600;
+}
+.table td.left,
+.table th.left {
+  text-align: left;
+  white-space: normal;
+}
+.hit {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--text);
+  font-weight: 600;
+}
+.good {
+  color: var(--ex);
+  font-weight: 600;
+}
+.bad {
+  color: var(--warn);
+  font-weight: 600;
+}
+.mutedCell {
+  color: var(--muted);
+}
+
+/* step log */
+.log {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 14px;
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.log li {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  line-height: 1.5;
+}
+.log li:last-child {
+  border-bottom: none;
+}
+.log li.now {
+  background: var(--accent-soft);
+}
+.stepNo {
+  display: inline-block;
+  min-width: 26px;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* pills / chips */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.chip {
+  font-size: 13px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-variant-numeric: tabular-nums;
+}
+.chipOn {
+  font-size: 13px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.chipOff {
+  font-size: 13px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px dashed var(--border);
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+/* segmented control */
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.seg button {
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent;
+  padding: 4px 12px;
+  font-size: 13.5px;
+  cursor: pointer;
+  color: var(--muted);
+}
+.seg button + button {
+  border-left: 1px solid var(--border) !important;
+}
+.seg button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+/* number inputs in a row */
+.inputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 8px 0;
+}
+.inputs label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+.inputs input,
+.inputs select {
+  width: 92px;
+  font-size: 14px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.inputs select {
+  width: auto;
+}
+
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px 16px;
+}
+.box {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--bg);
+  font-size: 14px;
+}
+.boxTitle {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.mono {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 13px;
+}
+.verdictOk {
+  color: var(--ex);
+  font-weight: 700;
+}
+.verdictBad {
+  color: var(--warn);
+  font-weight: 700;
+}
+.note {
+  font-size: 13.5px;
+  color: var(--muted);
+  margin: 6px 0 0;
+}

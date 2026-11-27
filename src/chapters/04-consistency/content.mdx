@@ -1,0 +1,272 @@
+เมื่อเก็บข้อมูลหลายสำเนา (replication) คำถามสำคัญคือ "ถ้าอ่านจากสำเนาต่างกัน จะได้ค่าอะไรได้บ้าง" **consistency model** คือข้อตกลงที่ตอบคำถามนี้ บทนี้ไล่จากโมเดลที่แรงที่สุด (linearizability) ไปอ่อนที่สุด (eventual) พร้อมโมเดลมุมมองของ client และปิดด้วยว่า ZooKeeper ให้ consistency แบบไหน ข้อสอบชอบให้**ดูแผนภาพ read/write แล้วถามว่าผลไหนผิดโมเดลอะไร**
+
+## Recap: ปัญหา replication lag
+
+- **Replication:** เก็บสำเนาข้อมูลเดียวกันไว้หลายเครื่อง
+- **Replication lag:** write ไปถึง leader ก่อน แล้วค่อยกระจายไป follower → follower ช้ากว่าอยู่ช่วงหนึ่ง ทำให้เกิดความผิดปกติ 3 แบบ
+
+| ปัญหา | อาการ | วิธีแก้เฉพาะหน้า (ad-hoc) |
+|---|---|---|
+| **Read-after-write** | เขียนแล้วอ่านเอง ไม่เห็นสิ่งที่ตัวเองเขียน | อ่านข้อมูลของตัวเองจาก leader |
+| **Monotonic reads** | อ่านครั้งหลังได้ค่าเก่ากว่าครั้งแรก "เวลาย้อนกลับ" | ให้ user แต่ละคนอ่านจาก replica เดิมเสมอ |
+| **Consistent prefix / causality** | เห็นคำตอบก่อนเห็นคำถาม | ให้ write ที่เกี่ยวกันเชิงเหตุผลผ่าน leader เดียวกัน |
+
+แต่ละปัญหามีวิธีแก้ของตัวเองแบบปะผุ คำถามคือ **จะจัดการ consistency อย่างเป็นระบบได้อย่างไร?** → consistency model
+
+## Consistency คืออะไร
+
+<Def title="นิยามแบบสัญชาตญาณ">
+
+- ทุกสำเนาควรเหมือนกันตลอดเวลา **เหมือนมีสำเนาเดียว** → **อ่านจากสำเนาไหนก็ได้ผลเท่ากัน**
+- อัปเดตที่สำเนาหนึ่งต้องกระจายไปทุกสำเนาก่อนทำ operation ถัดไป → **atomic update**
+
+</Def>
+
+<Figure src="w11-football" caption="Alice refresh แล้วเห็นผลจบเกม (อ่านจาก follower 1 ที่อัปเดตแล้ว) บอก Bob · Bob refresh ทีหลังแต่ยังเห็นว่าเกมยังไม่จบ (อ่านจาก follower 2 ที่ยังไม่อัปเดต)" width={560} />
+
+นี่คือ**การละเมิด consistency**: Bob อ่านทีหลัง Alice (และรู้ผลจาก Alice ด้วยซ้ำ) แต่กลับได้ค่าที่เก่ากว่า
+
+## Relaxed consistency
+
+- replication ช่วยเพิ่ม performance (อ่านใกล้ๆ ได้, กระจายโหลด)
+- แต่ consistency แบบเข้มงวดต้อง**ประสานทั่วทั้งระบบ (global synchronization)** → overhead การสื่อสาร → performance ตก
+- **ทางออก: ผ่อนเงื่อนไข consistency** ยอมให้สำเนาไม่เหมือนกันทุกที่ตลอดเวลา → เกิดเป็น**สเปกตรัมของ consistency model** (เข้มงวด ↔ ผ่อนคลาย)
+
+ตัวอย่างฟุตบอล: ถ้ารับได้ว่า "Bob refresh อีกทีเดี๋ยวก็เห็นผลเดียวกับ Alice" ระบบก็ใช้โมเดลที่อ่อนลงได้ ขึ้นกับว่างานนั้นรับได้ไหม
+
+## Consistency models
+
+<Def title="Consistency model">
+
+**สัญญา (contract) ระหว่าง process กับ data store**: ถ้า process ทำตามกติกา store จะทำงานถูกต้อง · แต่ละโมเดลกำหนดว่า **read คืนค่าอะไรได้บ้าง** ซึ่งก็คือกำหนดว่า process จะ**เห็นลำดับของ operation แบบไหนได้บ้าง**
+
+</Def>
+
+**Data-centric models เรียงจากแรงสุด:**
+
+1. **Linearizability** (atomic consistency)
+2. **Sequential consistency**
+3. **Causal consistency**
+4. **Eventual consistency**
+
+<Tip title="วิธีอ่านสัญลักษณ์">
+
+$W_1(x)a$ = process P1 เขียนค่า a ลงตัวแปร x · $R_2(x)a$ = P2 อ่าน x ได้ a · ค่าเริ่มต้นของทุกตัวแปรคือ 0 (ถ้าโจทย์ไม่บอก) · แกนนอนคือเวลาจริง
+
+</Tip>
+
+## Linearizability (atomic consistency)
+
+<Def title="Linearizability">
+
+**"แต่ละ operation ต้องดูเหมือนเกิดผลทันทีในชั่วขณะหนึ่ง ระหว่างที่มันเริ่มจนถึงจบ"**
+
+</Def>
+
+ผลที่ตามมา:
+
+- ระบบ linearizable **ทำตัวเหมือนมีข้อมูลเพียงสำเนาเดียว**
+- **รับประกันความสดใหม่ (recency):** เมื่อมี read ใดคืนค่าใหม่แล้ว **read ทุกอันหลังจากนั้นต้องได้ค่าใหม่ด้วย**
+- **รับประกันลำดับตามเวลาจริง:** ถ้า A **จบก่อน** B **เริ่ม** แล้ว A ต้องมีผลก่อน B
+
+**ใช้กับ:** lock, leader election, username ที่ห้ามซ้ำ, จองที่นั่ง → **เพราะอ่านได้ค่าเก่าแม้แต่นิดเดียวก็ผิด** (เช่น สองคนจองที่นั่งเดียวกันได้)
+
+<Figure src="w11-linearizable" caption="บน: read ที่ทับเวลากับ write(x,1) คืน 0 หรือ 1 ก็ได้ · ล่าง: เมื่อ A อ่านได้ 1 แล้ว read ของ B ที่เริ่มหลังจากนั้นต้องได้ 1 ด้วย (Kleppmann Fig 9-2, 9-3)" width={480} />
+
+<Warn title="อย่าสับสน linearizability กับ serializability">
+
+- **Serializability** (serializable isolation ในเรื่อง transaction) เป็นเรื่องของ **transaction ทั้งก้อน** (หลาย operation หลาย object) ว่าผลเหมือนรันทีละ transaction
+- **Linearizability** เป็นเรื่องของ **read/write เดี่ยวๆ บน object เดียว** ว่าเหมือนมีสำเนาเดียวและเคารพเวลาจริง
+
+</Warn>
+
+## Sequential consistency
+
+<Def title="Sequential consistency">
+
+**ผลลัพธ์เหมือนกับว่า read/write ของทุก process ถูกรันในลำดับเดียวกันลำดับหนึ่ง (one sequential order) โดยที่ operation ของแต่ละ process เรียงตาม program order ของตัวเอง**
+
+</Def>
+
+- **สลับ (interleave) กันแบบไหนก็ได้** แต่**ทุก process ต้องเห็นลำดับเดียวกัน**
+- **program order ของแต่ละ process ถูกรักษาเสมอ**
+- **ไม่รับประกันเรื่องเวลาจริง:** write ที่เกิดทีหลังอาจถูกเห็นก่อนได้
+
+**ใช้กับ:** config ที่ push ไปหลาย server → ทุกเครื่องต้องเห็นลำดับการเปลี่ยนเหมือนกัน ส่วนช้าไปนิดหน่อยไม่เป็นไร
+
+## Linearizability vs Sequential consistency
+
+<Figure src="w11-lin-vs-seq" caption="สถานการณ์เดียวกัน: ซ้าย linearizability ต้องเคารพเวลาจริง · ขวา sequential consistency ไม่สนเวลาจริง (สไลด์ Lecture 11)" width={720} />
+
+สถานการณ์: P1 ทำ $W(x)a$ แล้ว $W(y)a$ แล้ว $R(x)$ · P2 ทำ $W(y)b$ แล้ว $W(x)b$ แล้ว $R(y)$ · $W_1(x)a$ ทับเวลากับ $W_2(y)b$ และ $W_1(y)a$ ทับเวลากับ $W_2(x)b$
+
+<Example title="ทำไม linearizability ได้แค่ R1(x)b, R2(y)a">
+
+<Solution>
+
+- $W_1(x)a$ **จบก่อน** $W_2(x)b$ เริ่ม → ตามเวลาจริง x ถูกเขียน a แล้วค่อย b → ค่าสุดท้ายของ x คือ **b**
+- $W_2(y)b$ **จบก่อน** $W_1(y)a$ เริ่ม → y ถูกเขียน b แล้วค่อย a → ค่าสุดท้ายของ y คือ **a**
+- read ทั้งสองเกิดหลัง write ทั้งหมด → **$R_1(x)b,\ R_2(y)a$ เท่านั้น** (ordering ที่เป็นไปได้ทั้ง 4 แบบในตารางให้ผลเดียวกัน)
+
+</Solution>
+
+</Example>
+
+<Example title="ทำไม sequential consistency ได้ 3 แบบ แต่ห้าม R1(x)a, R2(y)b">
+
+<Solution>
+
+sequential ไม่สนเวลาจริง แค่ต้องรักษา program order ของแต่ละ process: ลำดับของ write 4 ตัวสลับกันได้ 6 แบบ (ตามตารางในสไลด์ read อยู่ท้ายสุด)
+
+- ได้ $R_1(x)b, R_2(y)b$ เช่น $W_1(x)a; W_1(y)a; W_2(y)b; W_2(x)b$
+- ได้ $R_1(x)b, R_2(y)a$ เช่น $W_1(x)a; W_2(y)b; W_1(y)a; W_2(x)b$
+- ได้ $R_1(x)a, R_2(y)a$ เช่น $W_2(y)b; W_2(x)b; W_1(x)a; W_1(y)a$
+- **ห้าม $R_1(x)a, R_2(y)b$:** x = a ต้องให้ $W_1(x)a$ มาหลัง $W_2(x)b$ แต่ y = b ต้องให้ $W_2(y)b$ มาหลัง $W_1(y)a$ → รวมกับ program order จะได้ $W_2(y)b < W_2(x)b < W_1(x)a < W_1(y)a < W_2(y)b$ เป็นวงกลม ขัดแย้งกันเอง
+
+</Solution>
+
+</Example>
+
+## Causal consistency
+
+<Def title="Causal consistency">
+
+**"write ที่อาจเกี่ยวข้องกันเชิงเหตุและผล (potentially causally related) ต้องถูกทุก process เห็นในลำดับเดียวกัน ส่วน write ที่ concurrent กัน แต่ละเครื่องเห็นคนละลำดับได้"**
+
+</Def>
+
+- ถ้า event B **เป็นผลมาจาก** event A → ทุก process ต้องเห็น A ก่อน B
+- operation ที่ไม่เกี่ยวกันเชิง causal (concurrent) เห็นลำดับไหนก็ได้
+- ติดตามความสัมพันธ์ด้วย **vector clock** (บทที่ 1)
+- ให้แค่ **partial order** (ไม่ใช่ total order แบบ linearizability / sequential)
+
+**ใช้กับ:** แชตและ comment thread → สิ่งที่สำคัญมีแค่ลำดับเหตุ–ผล (ต้องเห็นคำถามก่อนคำตอบ)
+
+<Tip title="write สองตัวเกี่ยวกันเชิง causal เมื่อไร">
+
+$W_1(x)a \rightarrow W_2(x)b$ ถ้า P2 **อ่านได้ a ก่อน** แล้วค่อยเขียน b (b อาจขึ้นกับ a) หรือถ้าเป็น process เดียวกันเขียนต่อกัน · ถ้าไม่มีการอ่านเชื่อมกันเลย → concurrent
+
+</Tip>
+
+<Figure src="w11-causal" caption="(a) ละเมิด causal consistency (b) ถูกต้อง (Steen Fig 7.9)" width={520} />
+
+<Example title="อ่านรูป (a) และ (b)">
+
+ทำไม (a) ผิด แต่ (b) ถูก ทั้งที่ P3, P4 อ่านได้ค่าเหมือนกัน?
+
+<Solution>
+
+- **(a):** $W_1(x)a \rightarrow R_2(x)a \rightarrow W_2(x)b$ → $W_1(x)a$ กับ $W_2(x)b$ **เกี่ยวกันเชิง causal** ทุก process ต้องเห็น a ก่อน b · แต่ P3 อ่าน $R_3(x)b$ แล้ว $R_3(x)a$ (เห็น b ก่อน a) → **ละเมิด**
+- **(b):** P2 เขียน b โดยไม่ได้อ่าน a ก่อน → $W_1(x)a$ กับ $W_2(x)b$ เป็น **concurrent writes** → P3 เห็น b ก่อน a, P4 เห็น a ก่อน b ได้ → **ถูกต้อง** (แต่ไม่ sequential เพราะสอง process เห็นคนละลำดับ)
+
+</Solution>
+
+</Example>
+
+<Example title="ข้อสอบตัวอย่าง ข้อ 4">
+
+ค่าเริ่มต้นของ x และ y คือ 0 · P1: $W_1(x)a$ · P2: $R_2(x)a$ แล้ว $W_2(y)b$ · P3 อ่าน y แล้วจึงอ่าน x ผลการอ่านของ P3 ข้อใด**ละเมิด** causal consistency
+
+- A. R3(y) = 0 แล้ว R3(x) = 0
+- B. R3(y) = 0 แล้ว R3(x) = a
+- C. R3(y) = b แล้ว R3(x) = a
+- D. R3(y) = b แล้ว R3(x) = 0
+
+<Solution label="ดูเฉลย">
+
+$W_1(x)a \rightarrow R_2(x)a \rightarrow W_2(y)b$ → $W(x)a$ เป็นเหตุของ $W(y)b$ · ถ้า P3 เห็นผล (y = b) แล้ว ต้องเห็นเหตุ (x = a) ด้วย · **D: เห็น y = b แต่ x ยังเป็น 0 → ละเมิด** **ตอบ D**
+
+A, B ได้เพราะ P3 ยังไม่เห็น b เลย อ่าน x ได้ 0 หรือ a ก็ไม่ขัด · C ถูกต้องสมบูรณ์
+
+</Solution>
+
+</Example>
+
+## Eventual consistency
+
+<Def title="Eventual consistency">
+
+**"ถ้าไม่มีการอัปเดตใหม่เข้ามาที่ object สุดท้ายแล้ว read ทุกครั้งจะคืนค่าที่อัปเดตล่าสุด"**
+
+</Def>
+
+- replica จะ**ลู่เข้า (converge)** สู่สถานะเดียวกันในที่สุด
+- **อ่อนมาก:** ไม่สัญญาว่าจะลู่เข้า**เมื่อไร**
+- ก่อนลู่เข้า read อาจคืน**ค่าใดก็ได้ หรือไม่คืนอะไรเลย**
+- **ไม่มีการรับประกันเรื่องลำดับ**
+
+**ใช้กับ:** DNS, web cache, ตะกร้าสินค้า, ยอด like → **อ่านได้ค่าเก่าไม่เสียหาย จึงให้ความเร็วและ availability ชนะ**
+
+### ลองตรวจเองว่าผลการอ่านผ่านโมเดลไหน
+
+widget นี้ลอง**ทุกลำดับที่เป็นไปได้** (brute force) แล้วบอกว่าผลการอ่านที่เลือกนั้นแต่ละโมเดลยอมรับหรือไม่ พร้อมลำดับที่ใช้ยืนยัน ลองโจทย์ตัวอย่างข้อ 4 โดยคลิกเปลี่ยนค่าที่ P3 อ่านได้ครบทั้ง 4 ตัวเลือก
+
+<ConsistencyChecker />
+
+<Tip title="ความสัมพันธ์ระหว่างโมเดล">
+
+linearizable ⊂ sequential ⊂ causal ⊂ eventual: ผลที่ linearizable **ต้อง**เป็น sequential ด้วย, ผลที่ sequential ต้องเป็น causal ด้วย แต่กลับกันไม่จริง ถ้าข้อสอบถาม "ละเมิด X" ให้เช็กเงื่อนไขเฉพาะของ X
+
+</Tip>
+
+## Client-centric consistency models
+
+<Def title="Client-centric consistency">
+
+สัญญา**ต่อ client หนึ่งตัว เรื่อง read/write ของตัวมันเอง** · **ไม่สัญญาอะไรเลย**เรื่องการเข้าถึงพร้อมกันของ client ต่างตัวกัน
+
+</Def>
+
+- เปลี่ยนจากการรับประกันทั้งระบบ → **รับประกันราย client**
+- ออกแบบมาสำหรับระบบ **eventually consistent ที่มี user เคลื่อนที่ (mobile)** สลับ replica ไปมา
+- สมมติว่า concurrency ต่ำ (ส่วนใหญ่อ่าน มีเขียนบ้างจาก client เดียว)
+
+| โมเดล | สัญญาอะไร | ตัวอย่างที่ละเมิด |
+|---|---|---|
+| **Monotonic-read** | อ่าน data item ได้ version หนึ่งแล้ว ครั้งต่อไป**ได้ version เดิมหรือใหม่กว่า** | เมื่อกี้เห็น comment ใหม่ refresh แล้วหายไป |
+| **Monotonic-write** | write ของ process เดียวกันบน item เดียวกัน **ถูก apply ทุกสำเนาตามลำดับที่เขียน** | แก้ไฟล์ v1 แล้ว v2 แต่อีก replica ได้ v2 ก่อนแล้ว v1 ทับ |
+| **Read-your-writes** | write ของ process ต้อง**ถูกเห็นโดย read ครั้งต่อๆ ไปของ process เดียวกัน** | เปลี่ยนรหัสผ่านแล้ว login ด้วยรหัสใหม่ไม่ได้เพราะไปเจอ replica เก่า |
+| **Writes-follow-reads** | อ่าน version หนึ่งแล้ว write ครั้งต่อไปบน item นั้น**ทำบน version ที่อ่านหรือใหม่กว่า** | ตอบ comment ที่เห็นแล้ว แต่ reply ไปโผล่ใน replica ที่ยังไม่มี comment ต้นเรื่อง |
+
+ระบบหนึ่งให้โมเดลเดียวหรือหลายโมเดลรวมกันก็ได้ · **ใช้กับ:** mobile user และ web session ที่สลับ replica → store ยัง eventually consistent แต่**มุมมองของ user แต่ละคนสมเหตุสมผล**
+
+<Warn title="จับคู่กับปัญหา replication lag">
+
+Read-after-write ↔ **read-your-writes** · Monotonic reads ↔ **monotonic-read** · เห็นคำตอบก่อนคำถาม ↔ เรื่อง **causal / consistent prefix** (writes-follow-reads เป็นมุมมองฝั่ง client ของเรื่องนี้)
+
+</Warn>
+
+## Consistency model ของ ZooKeeper
+
+**ZooKeeper ให้ sequential consistency** โดยสัญญา 3 อย่าง
+
+1. **Linearizable writes:** write ทุกอันผ่าน leader ซึ่งเรียงให้เป็นลำดับเดียว · request ของ client แต่ละตัว (ทั้ง read และ write) ทำตามลำดับที่ client ส่ง (FIFO client order)
+2. **Read ตอบโดย server ที่ client ต่ออยู่ ซึ่งอาจตามหลัง leader** → read อาจ stale · ถ้าต้องการค่าล่าสุดจริงๆ ให้เรียก **`sync()` ก่อน แล้วค่อย read**
+3. **Monotonic reads:** เมื่อ client เห็นค่าหนึ่งแล้ว จะไม่เห็นค่าที่เก่ากว่านั้นอีก (client ย้ายไปต่อ server ที่ตามหลังกว่าไม่ได้)
+
+<Warn>
+
+ZooKeeper **ไม่ใช่ linearizable ทั้งระบบ** (เพราะ read อาจ stale) มีแค่ write ที่ linearizable · โจทย์ชอบหลอกว่า "ZooKeeper read ได้ค่าล่าสุดเสมอ" → ผิด ต้อง `sync()` ก่อน
+
+</Warn>
+
+## สรุปท้ายบท
+
+| โมเดล | สัญญาอะไร | ใช้กับ |
+|---|---|---|
+| Linearizable | เหมือนสำเนาเดียว · มีผล ณ จุดหนึ่งระหว่างเริ่ม–จบ · recency · เคารพเวลาจริง | lock, leader election, username, จองที่นั่ง |
+| Sequential | ทุก process เห็นลำดับเดียวกัน + program order · ไม่สนเวลาจริง | config ที่ push ไปหลาย server |
+| Causal | เหตุ–ผลเห็นลำดับเดียวกันทุกที่ · concurrent เห็นต่างได้ · partial order · vector clock | แชต, comment thread |
+| Eventual | ไม่มี update ใหม่ → สุดท้ายเท่ากัน · ไม่บอกเมื่อไร · ไม่มีลำดับ | DNS, web cache, ตะกร้า, like |
+| Client-centric | monotonic read/write, read-your-writes, writes-follow-reads (ราย client) | mobile user, web session |
+| ZooKeeper | sequential: write linearizable, read อาจ stale (ใช้ sync()), monotonic reads | coordination |
+
+<Tip title="บทต่อไป">
+
+บทที่ 5 ดูระบบจริงที่**เลือกความพร้อมใช้งาน (availability) เหนือ consistency**: Dynamo และ Cassandra ที่เป็น leaderless ใช้ quorum, ยอมให้ข้อมูลขัดกันชั่วคราว แล้วค่อยแก้ทีหลัง (eventual consistency) และทฤษฎี CAP ที่อธิบายว่าทำไมต้องเลือก
+
+</Tip>
+
+## โจทย์ท้ายบท (แนวข้อสอบ)
+
+<QuizSet id="4" standalone />

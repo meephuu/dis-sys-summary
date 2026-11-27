@@ -1,0 +1,202 @@
+การบ้าน HW1 "Coordination with ZooKeeper" ให้ทดลองทำ **distributed lock** ด้วย ZooKeeper ตามที่อธิบายในบทที่ 3 แล้ววัดผลจริง ในใบงานเขียนไว้ว่า**ข้อสอบปลายภาคอาจมีคำถามที่เกี่ยวข้องกับการบ้านนี้** บทนี้สรุปโจทย์ แนวคิด โค้ด และผลการทดลองจากรายงานของกลุ่ม (ตัวเลขทั้งหมดในบทนี้มาจาก `report_hw1.pdf`)
+
+## ภาพรวมการบ้าน
+
+### ทำเสร็จแล้วต้องได้อะไร
+
+- **เห็น lost update** เมื่อหลาย process อ่าน บวก แล้วเขียนค่าเดียวกันพร้อมกันโดยไม่มี lock
+- **อธิบาย herd effect** ของ Lock v1 จากตัวเลขที่วัดได้
+- **เขียน Lock v2** ด้วย ephemeral sequential znode และ watch แล้วอธิบายว่าทำไมจึงแก้ herd effect ได้
+- **อธิบายว่า session timeout และ ephemeral znode ทำให้ lock ถูกปล่อยเมื่อผู้ถือ crash** ได้อย่างไร
+
+### Setup
+
+ทุกอย่างรันบน Docker: **ZooKeeper 3 servers (zk1–zk3)** ที่เก็บ lock, **storage service** ที่เก็บ counter ตัวเดียว และ container **dev** ที่ใช้รันโค้ด Python (Kazoo)
+
+<Figure src="hw-setup" caption="worker ทุกตัวขอ lock จาก ZooKeeper ก่อนแก้ counter ใน storage: ① acquire → ② GET → ③ PUT counter + 1 → ④ release" width={640} />
+
+| ไฟล์ | ใช้ทำอะไร |
+|---|---|
+| `scripts/counter_test.py` | ให้มาแล้ว: รัน worker หลายตัวที่บวก counter ตัวเดียวกัน (A1, A2) |
+| `scripts/lock.py` | `NoLock` และ `LockV1` ให้มาแล้ว · **`LockV2` ต้องเขียนเอง** (A2) |
+| `scripts/holder.py` | ให้มาแล้ว: ขอ lock แล้วถือไว้ 60 วินาที พิมพ์ PID ไว้ให้ kill (A3) |
+
+```bash
+docker compose up -d            # start 3 ZooKeeper servers, storage, dev
+docker compose exec dev bash    # shell ใน dev (รัน python ทุกคำสั่งในนี้)
+python scripts/zkstat.py        # เช็กว่ามี server เป็น leader แล้ว
+docker compose down -v          # หยุดและลบข้อมูลทั้งหมด
+```
+
+<Tip title="เชื่อมกับเนื้อหา">
+
+ZooKeeper 3 server = ensemble ที่ทน server ล่มได้ 1 ตัว (majority = 2) · worker แต่ละตัวเป็น **process แยกที่มี ZooKeeper session ของตัวเอง** (จึงทดลองเรื่อง session หมดอายุได้)
+
+</Tip>
+
+## A1: ไม่มี lock เทียบกับ Lock v1
+
+`counter_test.py` สร้าง worker หลายตัว แต่ละตัว**บวก 1 เข้าไปใน counter ตัวเดียวกัน 100 ครั้ง** ด้วยการ**อ่านค่าปัจจุบัน → บวก 1 → เขียนกลับ (read-modify-write)** ผ่าน storage service
+
+```python
+for _ in range(n):          # n = 100
+    lock.acquire()
+    v = st.get_counter()    # GET
+    st.put_counter(v + 1)   # PUT
+    lock.release()
+```
+
+### ผลการทดลอง (จากรายงาน)
+
+| Lock | Workers | Counter / expected | Lost updates | Wakeups / acquisition | Elapsed (s) |
+|---|---|---|---|---|---|
+| none (run 1) | 5 | 114 / 500 | 386 | 0.00 | 0.6 |
+| none (run 2) | 5 | 119 / 500 | 381 | 0.00 | 0.6 |
+| none (run 3) | 5 | 111 / 500 | 389 | 0.00 | 0.5 |
+| v1 | 2 | 200 / 200 | 0 | 0.73 | 2.1 |
+| v1 | 5 | 500 / 500 | 0 | 2.90 | 5.2 |
+| v1 | 10 | 1000 / 1000 | 0 | 6.04 | 9.9 |
+
+### คำถาม 1: ทำไมไม่มี lock แล้ว counter น้อยกว่าที่ควร
+
+ไม่มี lock → worker หลายตัวทำ read-modify-write **ซ้อนกันได้** ถ้าสองตัว GET ได้ค่าเดียวกัน ทั้งคู่จะ PUT ค่าเดียวกัน → การบวกของตัวหนึ่ง**หายไป (lost update)**
+
+| ขั้น | Worker A | Worker B | counter ใน storage |
+|---|---|---|---|
+| 1 | GET → 10 |  | 10 |
+| 2 |  | GET → 10 | 10 |
+| 3 | PUT 11 |  | 11 |
+| 4 |  | PUT 11 | 11 |
+
+บวกไป 2 ครั้งควรได้ 12 แต่ได้ 11 · ในการทดลองจริง counter ได้แค่ ~114 จาก 500 และ**ไม่เท่ากันในแต่ละรอบ** เพราะลำดับการสลับกันของ process เปลี่ยนไปทุกครั้ง (nondeterministic)
+
+<LostUpdateSim />
+
+### คำถาม 2: Lock v1 ทำให้ counter ถูกไหม และ wakeups เปลี่ยนอย่างไร
+
+- **counter ถูกต้องทุกรอบ** เพราะ lock ทำให้มี worker เข้า critical section (GET/PUT) ได้ทีละตัว (lock คือ ephemeral znode `/locks/counter/lock`)
+- **wakeups per acquisition เพิ่มตามจำนวน workers**: 2 → 0.73, 5 → 2.90, 10 → 6.04
+- เหตุผล: worker ที่รอทุกตัว watch **znode ตัวเดียวกัน** พอ holder ลบ znode ZooKeeper จึง**แจ้งทุกตัวที่รออยู่** (สูงสุด W−1 ตัว) ทุกตัวแห่กันไป create แต่**สำเร็จแค่ตัวเดียว** ที่เหลือต้องตั้ง watch ใหม่แล้วรอต่อ → นี่คือ **herd effect** ยิ่ง worker เยอะยิ่งเปลือง
+- ตัวเลขน้อยกว่า W−1 เล็กน้อย เพราะในแต่ละครั้งที่ปล่อย ไม่ใช่ทุกตัวที่กำลังรออยู่พอดี (บางตัวยังทำงานส่วนอื่นอยู่)
+
+### คำถาม 3: บรรทัดไหนใน `LockV1.acquire()` กัน race condition ที่สไลด์พูดถึง
+
+```python
+if self.zk.exists(self.path, watch=on_change):
+    changed.wait()
+```
+
+race ที่สไลด์พูดถึง: create ล้มเหลว แล้ว lock ถูกปล่อย**ก่อน**ที่เราจะตั้ง watch → watch ไปตั้งบน node ที่ไม่มีแล้ว → รอ notification ตลอดไป
+
+`exists(path, watch=...)` เป็น **request เดียว** ที่ server ทั้งเช็กว่า node มีอยู่และตั้ง watch **แบบ atomic** จึงไม่มีช่องว่างระหว่างสองขั้น ถ้า node หายไปแล้ว `exists` คืน `None` → ไม่รอ วนกลับไป create ใหม่ทันที · ถ้ายังมี → watch ถูกตั้งแล้วแน่นอน การลบหลังจากนั้นจะเรียก `on_change` เสมอ
+
+## A2: เขียน Lock v2 แล้วเปรียบเทียบ
+
+### โค้ด `LockV2` ของกลุ่ม (ย่อ)
+
+```python
+def acquire(self):
+    # 1. เข้าคิว: ZooKeeper ต่อเลข 10 หลักที่เพิ่มขึ้นเรื่อยๆ
+    self.my_path = self.zk.create(f"{self.dir}/lock-", ephemeral=True, sequence=True)
+    my_name = self.my_path.rsplit("/", 1)[1]
+    while True:
+        # 2. list คิว (ไม่ตั้ง watch) แล้วเรียงตามเลข
+        children = sorted((c for c in self.zk.get_children(self.dir)
+                           if c.startswith("lock-")), key=self._seq)
+        if my_name not in children:      # znode ของเราหาย = session หมดอายุ
+            raise RuntimeError("lock node disappeared (session expired?)")
+        i = children.index(my_name)
+        if i == 0:                       # 3. เลขน้อยสุด = หัวคิว = ได้ lock
+            return
+        prev = f"{self.dir}/{children[i - 1]}"   # 4. watch เฉพาะตัวก่อนหน้า
+        changed = threading.Event()
+        def on_change(event):
+            self.wakeups += 1
+            changed.set()
+        if self.zk.exists(prev, watch=on_change):  # เช็ก + watch ใน call เดียว
+            changed.wait()
+        # notification = "ไปดูใหม่" ไม่ใช่ "ได้ lock แล้ว" → วนกลับข้อ 2
+
+def release(self):
+    self.zk.delete(self.my_path)   # ปลุกเฉพาะตัวถัดไปในคิว
+```
+
+### ผลเปรียบเทียบ v1 กับ v2 (จากรายงาน)
+
+| Workers | Lock | Counter / expected | Wakeups / acquisition | Elapsed (s) |
+|---|---|---|---|---|
+| 2 | v1 | 200 / 200 | 0.73 | 2.1 |
+| 2 | v2 | 200 / 200 | **0.99** | **1.5** |
+| 5 | v1 | 500 / 500 | 2.90 | 5.2 |
+| 5 | v2 | 500 / 500 | **1.00** | **3.8** |
+| 10 | v1 | 1000 / 1000 | 6.04 | 9.9 |
+| 10 | v2 | 1000 / 1000 | **1.00** | **7.4** |
+
+### คำถาม 1: อธิบายการทำงานของ `acquire()` (3–5 ประโยค)
+
+สร้าง znode แบบ **ephemeral sequential** เป็นตั๋วเข้าคิว แล้ว list ลูกของ `/locks/<name>` เรียงตามเลข ถ้าตั๋วเราเลขน้อยสุดก็ได้ lock · ไม่งั้นใช้ `exists()` ตั้ง watch บน znode **ตัวก่อนหน้าเรา** แล้วรอ (ถ้าตัวก่อนหน้าหายไปแล้วก็ list ใหม่ทันที) · ทุกครั้งที่ได้ notification ให้ list ใหม่ เพราะ notification ไม่ได้แปลว่าเราได้ lock
+
+### คำถาม 2: ทำไม v2 ได้ wakeups ≈ 1 เสมอ และทำไมเร็วกว่า
+
+- waiter แต่ละตัว **watch แค่ znode เดียว (ตัวก่อนหน้า)** และแต่ละ znode มี**คน watch แค่ตัวเดียว** → การ release หนึ่งครั้งปลุก client **ตัวเดียว** ไม่ว่าจะมีกี่ worker
+- ตัวเลขจริงคือ 199/200, 499/500, 999/1000 → ประมาณ 1 (ครั้งแรกที่ได้ lock ไม่ต้องรอ จึงขาดไป 1)
+- **elapsed ลดลง ~25%** เพราะไม่มีการปลุกทุกตัวแล้วให้แห่กันส่ง create ที่ล้มเหลว · v2 ต่อการได้ lock หนึ่งครั้งใช้แค่ notification 1 ครั้ง + get_children 1 ครั้ง ส่วน v1 ทุก client ที่ถูกปลุกต้องยิง create (ล้มเหลว) + exists อีก round trip
+
+### คำถาม 3: ถ้า znode ตัวก่อนหน้าหายไป แต่ znode ของเรายังไม่ใช่เลขน้อยสุด เกิดได้อย่างไร
+
+เกิดเมื่อ **predecessor ไม่ใช่ holder แต่เป็น waiter ที่ crash** เช่น lock-03 ถือ lock, lock-04 รอ (watch 03), lock-05 รอ (watch 04) → client ของ 04 crash → session หมดอายุ ZooKeeper ลบ 04 → 05 ได้ notification ทั้งที่ 03 ยังถือ lock อยู่
+
+โค้ดจัดการโดย**ไม่ถือว่า notification = ได้ lock** แต่วนกลับไป `get_children()` ใหม่ → เห็นว่าตัวเองยังไม่ใช่เลขน้อยสุด → เปลี่ยนไป watch 03 แทน แล้วรอต่อ (ลองกดให้ client ที่ยังไม่ได้ถือ lock crash ในโหมด v2 ของ widget ด้านล่าง)
+
+<ZkLockSim defaultMode="v2" />
+
+## A3: เมื่อผู้ถือ lock crash
+
+`holder.py` ขอ lock แล้วถือไว้ 60 วินาที พร้อมพิมพ์ PID และเวลา · ใช้ Lock v2 · session timeout = 4 วินาที
+
+**ขั้นที่ 1:** เปิด 3 terminal ใน dev
+
+- **(ก)** c1 ถือ lock จนครบ 60 วินาทีแล้วปล่อยเอง → c2 ได้ lock เร็วแค่ไหน
+- **(ข)** ตอนนี้ c2 เป็นผู้ถือ ให้ c1 มารอใหม่ แล้ว `kill -9` c2 ก่อนครบ 60 วินาที → c1 ได้ lock หลัง kill นานเท่าไร
+
+**ขั้นที่ 2:** แก้ `LockV2.acquire()` เป็น `ephemeral=False` (znode แบบ persistent) แล้ว kill ผู้ถือ lock อีกครั้ง (ทำเสร็จต้องเปลี่ยนกลับเป็น `ephemeral=True`)
+
+### ผลการทดลอง (จากรายงาน)
+
+| กรณี | เหตุการณ์ | เวลา | ช่องว่าง |
+|---|---|---|---|
+| (ก) ปล่อยปกติหลัง 60 s | c1 released → c2 ACQUIRED | 06:29:48.943 → 06:29:48.944 | **1 ms** |
+| (ข) kill -9 ผู้ถือ (ephemeral) | kill c2 → c1 ACQUIRED | 06:30:27.145 → 06:30:30.643 | **3.5 s** |
+| ขั้นที่ 2: kill -9 ผู้ถือ (persistent) | kill c1 → c2 ACQUIRED | 06:37:24.138 → ไม่เกิดขึ้นเลย | **ไม่ได้ lock** (รอ ~4 นาทีแล้วกด Ctrl-C) |
+
+### คำถาม 1: ใน (ข) เกิดอะไรขึ้น และทำไมช้ากว่า (ก)
+
+- `kill -9` ทำให้ c2 ตาย**โดยไม่ได้เรียก `release()`** และไม่ได้ปิด session อย่างสุภาพ znode จึงยังอยู่
+- ZooKeeper รู้ว่า client ตายจาก**การที่ heartbeat ขาดหายนานเกิน session timeout** (4 s) เท่านั้น → พอ session หมดอายุ ZooKeeper **ลบ ephemeral znode ของ c2 ให้** → c1 ที่ watch znode นั้นอยู่ได้ notification → list children ใหม่ → เห็นว่าตัวเองเลขน้อยสุด → ACQUIRED
+- **ช่องว่าง 3.5 s ≈ session timeout 4 s** (ไม่ถึง 4 เต็มเพราะ heartbeat ครั้งสุดท้ายส่งไปก่อน kill เล็กน้อย) · ส่วน (ก) c1 ลบ znode เอง → ZooKeeper แจ้ง c2 ทันที ใช้แค่ round trip เดียว (~1 ms) **ไม่ต้องรอ session timeout**
+
+### คำถาม 2: ถ้า lock znode เป็น persistent จะเกิดอะไรขึ้น เพราะอะไร
+
+c2 **ไม่ได้ lock เลย** แม้ผ่านไปนานกว่า session timeout หลายเท่า เพราะ persistent znode **ไม่ผูกกับ session** (ตอนตรวจดู znode มี `ephemeralOwner = 0x0`) → session ของ c1 หมดอายุแล้ว ZooKeeper ก็ไม่ลบ node ให้ → ไม่มี notification ไปถึง c2 → **lock ค้างตลอดไป = deadlock** (ต้องลบ znode เองหรือ `docker compose down -v`)
+
+**สรุป:** recipe ของ lock **ต้องใช้ ephemeral znode** เพื่อให้ lock ถูกปล่อยอัตโนมัติเมื่อผู้ถือ crash
+
+<LockCrashTimeline />
+
+## จุดที่อาจออกสอบจากการบ้าน
+
+<Tip title="ทวนสั้นๆ">
+
+- **ไม่มี lock** → read-modify-write ซ้อนกัน → **lost update** (ผลไม่แน่นอนทุกรอบ)
+- **Lock v1** ถูกต้องแต่ **herd effect**: release หนึ่งครั้งปลุกทุกตัวที่รอ wakeups ต่อการได้ lock โตตามจำนวน worker
+- **`exists(path, watch)`** = เช็ก + ตั้ง watch ใน request เดียว (atomic) → กัน race ที่ node หายก่อนตั้ง watch
+- **Lock v2** watch แค่ตัวก่อนหน้า → wakeups ≈ 1 ต่อการได้ lock และเร็วกว่า
+- **notification แปลว่าให้ไปดูใหม่**: predecessor อาจเป็น waiter ที่ crash ไม่ใช่ holder
+- **kill -9 + ephemeral** → รอประมาณ **session timeout** แล้ว lock ถูกปล่อยเอง · **ปล่อยปกติ** → แทบทันที (round trip)
+- **persistent znode** ไม่ผูก session → ผู้ถือตายแล้ว lock ค้าง → deadlock
+
+</Tip>
+
+## โจทย์ท้ายบท (แนวข้อสอบ)
+
+<QuizSet id="7" standalone />

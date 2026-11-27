@@ -1,0 +1,335 @@
+**Coordination** คือการจัดการให้กิจกรรมต่างๆ ในระบบกระจายทำงานร่วมกันอย่างถูกต้อง บทนี้มีสองปัญหาหลัก: **mutual exclusion** (ให้เข้าใช้ทรัพยากรทีละคน) และ **election** (เลือกผู้ประสานงานหนึ่งตัวเมื่อจำเป็น) แต่ละปัญหามีหลายอัลกอริทึม และข้อสอบชอบถาม**ข้อดีข้อเสีย จำนวนข้อความ และผลเมื่อมีเครื่อง crash**
+
+## ทำไมต้อง coordination
+
+<Compare>
+
+<CompareItem title="ตัวอย่าง: distributed database">
+
+- **ปัญหา:** หลาย process อัปเดตบัญชีธนาคารเดียวกัน
+- ถ้าไม่ประสานกัน → **race condition, lost update** (สองคนอ่านยอดเดิมพร้อมกันแล้วต่างคนต่างเขียนทับ)
+- **ทางแก้:** ให้อัปเดตได้ทีละคน → **mutual exclusion**
+
+</CompareItem>
+
+<CompareItem title="ตัวอย่าง: leader election">
+
+- **ปัญหา:** database ต้องมี leader **ตัวเดียว**
+- ถ้ามีหลาย leader → **"split brain"** ข้อมูลเสียหาย
+- leader crash → ต้องเลือกตัวใหม่
+- **ทางแก้:** leader election algorithm
+
+</CompareItem>
+
+</Compare>
+
+## Mutual exclusion
+
+<Def title="Mutual exclusion (ME)">
+
+หลาย process อยากใช้ทรัพยากรเดียวกัน → ถ้าใช้พร้อมกันเกิด race condition **เป้าหมาย:** ให้ใช้ทรัพยากรได้**ทีละ process** หรือพูดอีกแบบคือให้เข้า**โค้ดส่วนที่แตะทรัพยากรนั้น (critical section, CS)** ได้ทีละตัว
+
+</Def>
+
+### คุณสมบัติของวิธีที่ดี
+
+| คุณสมบัติ | ความหมาย |
+|---|---|
+| **Safety** | มี process อยู่ใน CS ได้**ไม่เกินหนึ่งตัว** |
+| **Liveness** | ทุกคำขอได้เข้าสักวัน → **ไม่มี deadlock และไม่มี starvation** |
+| **Ordering** | ให้เข้าตามลำดับ **happened-before** ของคำขอ (ขอก่อนได้ก่อน ตามบทที่ 1) |
+| **Efficiency** | จำนวนข้อความต่อการเข้า+ออก 1 ครั้ง และ **delay ก่อนเข้า** (นับเป็นจำนวนเวลาส่งข้อความ) |
+
+### สองตระกูลของอัลกอริทึม
+
+- **Permission-based** (ขออนุญาตก่อนเข้า): Centralized, Lamport, Distributed (Ricart–Agrawala)
+- **Token-based** (ใครถือ token เดียวที่มีอยู่ถึงเข้าได้): Token ring
+
+<Tip title="สมมติฐานตั้งต้น (ถ้าโจทย์ไม่บอกเป็นอย่างอื่น)">
+
+ระบบเป็นแบบ **asynchronous** · **process ไม่ fail** · การส่งข้อความ **reliable** คือทุกข้อความไปถึงครบถ้วน **exactly once** (อัลกอริทึมพวกนี้จึงพังง่ายเมื่อมี crash จริง ดูหัวข้อเปรียบเทียบ)
+
+</Tip>
+
+## Centralized algorithm
+
+1. เลือก process หนึ่งตัวเป็น **coordinator**
+2. จะใช้ทรัพยากร: ส่ง **REQUEST** ไปหา coordinator → coordinator ตอบ **GRANT** → ใช้ทรัพยากร → เสร็จแล้วส่ง **RELEASE**
+3. ถ้าทรัพยากรไม่ว่าง coordinator **ไม่ตอบ** แต่เก็บคำขอไว้ใน**คิว FIFO** พอมี RELEASE ค่อย GRANT ให้หัวคิว
+
+<Figure src="w9-centralized" caption="(a) P1 ขอแล้วได้ทันที (b) P2 ขอแต่ไม่ได้คำตอบ ถูกเข้าคิว (c) P1 ปล่อย coordinator จึงตอบ P2" width={560} />
+
+| คุณสมบัติ | Centralized |
+|---|---|
+| Safety | coordinator อนุญาตทีละตัว ✓ |
+| Liveness | คิว FIFO → ทุกคำขอได้รับบริการ ✓ |
+| Ordering | **ไม่** ตาม happened-before (FIFO ตาม**ลำดับที่ข้อความมาถึง** ซึ่งอาจต่างจากลำดับที่ขอจริง) |
+| Efficiency | **3 ข้อความ** ต่อการเข้า/ออก (REQUEST, GRANT, RELEASE) · delay **2** (REQUEST + GRANT) |
+
+<Compare>
+
+<CompareItem title="ข้อดี">
+
+ง่ายที่สุด ใช้ข้อความน้อยที่สุด
+
+</CompareItem>
+
+<CompareItem title="ข้อเสีย">
+
+- **single point of failure** และเป็น bottleneck
+- **ความเงียบกำกวม:** ไม่ได้ GRANT เพราะ coordinator ตาย หรือแค่ทรัพยากรไม่ว่าง?
+
+</CompareItem>
+
+</Compare>
+
+## Lamport's mutual exclusion algorithm
+
+ทุก process เก็บ **request queue เรียงตาม (timestamp, ID)** (Lamport clock + ตัดสินเสมอด้วย ID แบบ total order ในบทที่ 1)
+
+<Compare>
+
+<CompareItem title="ฝั่งที่อยากเข้า">
+
+1. ใส่คำขอตัวเองลงคิวตัวเอง แล้วส่ง **REQUEST** ไปหาทุกตัว
+2. **เข้า CS ได้เมื่อ** คำขอตัวเองอยู่**หัวคิว** และ**ได้ REPLY จากทุกตัวแล้ว**
+3. ออกจาก CS: ลบคำขอตัวเองออกจากคิว ส่ง **RELEASE** ไปหาทุกตัว
+
+</CompareItem>
+
+<CompareItem title="ฝั่งอื่นๆ">
+
+1. ได้ REQUEST → ใส่ลงคิวตัวเอง แล้วตอบ **REPLY** ทันที
+2. ได้ RELEASE → ลบคำขอนั้นออกจากคิวตัวเอง
+
+</CompareItem>
+
+</Compare>
+
+<Figure src="w9-lamport-me" caption="B ขอด้วย timestamp 1 → (1,B) · A ขอด้วย (4,A) · ทุกคนเรียงคิวได้ (1,B)(4,A) เหมือนกัน B จึงเข้าก่อน พอ B ส่ง release A ถึงได้เข้า" width={640} />
+
+- **Safety:** ทุกตัวเรียงคิวด้วย total order เดียวกัน → มีหัวคิวตัวเดียว
+- **Liveness:** ทุกคำขอจะได้ขึ้นหัวคิวตามลำดับ
+- **Ordering:** **ใช่** (timestamp, ID) เคารพ happened-before
+- **Efficiency:** **3(N−1)** ข้อความ (REQUEST, REPLY, RELEASE อย่างละ N−1) · delay **2(N−1)**
+
+<Warn title="ข้อเสียของ Lamport">
+
+- **process ตัวไหน crash ก็ทำให้ทุกตัวหยุด** (รอ REPLY จากตัวที่ตายไม่มีวันครบ)
+- ใช้ 3(N−1) ข้อความ และ**ต้องการ channel แบบ FIFO และไม่หาย (lossless)** เหตุผล: เมื่อได้ REPLY จากตัว j แล้ว เราต้องมั่นใจว่า REQUEST ที่ j ส่งมาก่อนหน้านั้น (ถ้ามี) มาถึงคิวเราแล้ว ไม่งั้นอาจคิดว่าตัวเองอยู่หัวคิวทั้งที่ไม่ใช่
+
+</Warn>
+
+## Ricart–Agrawala (distributed algorithm)
+
+ปรับจาก Lamport ให้ใช้ข้อความน้อยลง: **ไม่มีข้อความ RELEASE แยก** แต่ใช้การ "**ยังไม่ตอบ OK**" แทนการห้ามเข้า
+
+1. จะใช้ทรัพยากร: ส่ง **REQUEST(timestamp, ID)** ไปหาทุกตัว
+2. เมื่อได้รับ REQUEST:
+   - **ไม่ได้อยากใช้** → ตอบ **OK** ทันที
+   - **กำลังใช้อยู่** → เก็บคำขอไว้ในคิว (ยังไม่ตอบ)
+   - **อยากใช้เหมือนกัน** → เทียบ timestamp: ถ้า**อีกฝั่งน้อยกว่า** → ตอบ OK · ถ้า**ของเราน้อยกว่า** → เก็บเข้าคิว
+3. เข้า CS ได้เมื่อ**ได้ OK ครบจากทุกตัว** (N−1 ตัว)
+4. ออกจาก CS: ส่ง **OK ให้ทุกคำขอที่อยู่ในคิว**
+
+<Figure src="w9-ricart" caption="(a) P0 (ts 8) กับ P2 (ts 12) ขอพร้อมกัน (b) P0 timestamp น้อยกว่า ชนะ (c) P0 ใช้เสร็จแล้วส่ง OK ให้ P2 ที่รอในคิว" width={600} />
+
+<Example title="ไล่ตัวอย่างในสไลด์">
+
+P0 ขอด้วย ts = 8, P2 ขอด้วย ts = 12, P1 ไม่ได้ขอ ใครตอบ OK ใคร?
+
+<Solution>
+
+- P1 ไม่อยากใช้ → ตอบ OK ทั้ง P0 และ P2
+- P2 ได้ REQUEST(8) จาก P0 → P2 ก็อยากใช้ แต่ 8 \< 12 → ตอบ **OK** ให้ P0
+- P0 ได้ REQUEST(12) จาก P2 → 8 \< 12 ของตัวเองน้อยกว่า → **เก็บคำขอของ P2 ไว้ในคิว**
+- P0 ได้ OK ครบ 2 ตัว → เข้า CS · P2 ได้ OK แค่จาก P1 → รอ
+- P0 ออก → ส่ง OK ให้ P2 ที่รออยู่ → P2 ได้ OK ครบ → เข้า CS
+
+</Solution>
+
+</Example>
+
+<RicartAgrawala />
+
+| คุณสมบัติ | Ricart–Agrawala |
+|---|---|
+| Safety | สองตัวขอพร้อมกัน → (timestamp, ID) ที่น้อยกว่าชนะ |
+| Liveness | คำขอที่น้อยที่สุดได้ OK ครบเสมอ |
+| Ordering | **ใช่** ตาม (timestamp, ID) |
+| Efficiency | **2(N−1)** ข้อความ (REQUEST N−1 + OK N−1) · delay 2(N−1) หรือ **2 ถ้าส่งขนาน** |
+
+<Compare>
+
+<CompareItem title="ข้อดี">
+
+- ไม่มี coordinator
+- ข้อความน้อยกว่า Lamport
+- เข้าตามลำดับ happened-before
+
+</CompareItem>
+
+<CompareItem title="ข้อเสีย">
+
+- **มี N จุดที่พังได้:** ตัวที่ crash จะไม่ตอบ OK ซึ่ง**ดูเหมือนแค่ "รอ"** แยกไม่ออก
+- ทุก process ต้องเกี่ยวข้องกับการเข้า CS ทุกครั้ง
+
+</CompareItem>
+
+</Compare>
+
+## Token-ring algorithm
+
+1. จัด process เป็น**วงตรรกะ (logical ring)**: $P_0 \rightarrow P_1 \rightarrow \dots \rightarrow P_{N-1} \rightarrow P_0$
+2. ส่ง token ต่อจาก $P_k$ ไป $P_{(k+1) \bmod N}$
+3. เมื่อได้ token: **อยากใช้** → ใช้ก่อนแล้วค่อยส่งต่อ · **ไม่อยากใช้** → ส่งต่อทันที
+
+<Figure src="w9-token-ring" caption="overlay network เป็นวง มี token วนอยู่ตัวเดียว" width={360} />
+
+- **Safety:** มี token เดียว → เฉพาะตัวที่ถือเข้าได้
+- **Liveness:** token วนผ่านทุกคน → ไม่มี starvation
+- **Ordering:** **ไม่** ตาม happened-before (ตามลำดับในวง)
+- **Efficiency:** **1 … ∞** ข้อความต่อการเข้า (ทุกคนอยากใช้ = 1 ข้อความ, ไม่มีใครใช้ = token วนไม่สิ้นสุด) · delay **0 … N−1** (ขึ้นกับว่า token อยู่ห่างแค่ไหน)
+
+<Warn title="ข้อเสียของ token ring">
+
+- **token หาย ตรวจจับยาก** (ไม่รู้ว่าหายหรือมีคนถือใช้อยู่นาน)
+- process ที่ crash ต้องถูกข้าม → ต้องมี token ack
+- เปลืองข้อความเมื่อไม่มีใครอยากใช้
+
+</Warn>
+
+## เปรียบเทียบอัลกอริทึม mutual exclusion
+
+|  | Centralized | Lamport | Ricart–Agrawala | Token ring |
+|---|---|---|---|---|
+| Family | permission | permission | permission | token |
+| ข้อความต่อ entry/exit | 3 | 3(N−1) | 2(N−1) | 1 … ∞ |
+| Delay ก่อนเข้า | 2 | 2(N−1) | 2(N−1) | 0 … N−1 |
+| Happened-before order? | No | Yes | Yes | No |
+| process หนึ่ง crash | coordinator: ทุกตัวหยุด | ตัวไหนก็ได้: ทุกตัวหยุด | ตัวไหนก็ได้: ทุกตัวหยุด | token หาย: ตรวจยาก |
+
+<Tip title="ข้อสรุปที่ออกสอบ">
+
+อัลกอริทึมแบบกระจาย (Lamport, Ricart–Agrawala) **อ่อนไหวต่อ crash มากกว่า** แบบ centralized เพราะมี N จุดที่ถ้าตัวใดตัวหนึ่งตายทุกคนต้องรอ ในขณะที่ centralized มีจุดเดียว **ในทางปฏิบัติจึงมักใช้แบบ centralized**
+
+</Tip>
+
+<MutexCompare />
+
+<Example title="ข้อสอบตัวอย่าง ข้อ 2">
+
+จากการเปรียบเทียบอัลกอริทึม mutual exclusion เหตุใดในทางปฏิบัติจึงมักใช้แบบ centralized แทน Lamport's algorithm หรือ Ricart–Agrawala
+
+- A. Lamport และ Ricart–Agrawala ต้องรอข้อความจากทุกโปรเซส โปรเซสใด crash ก็ทำให้ทุกตัวหยุด
+- B. แบบ centralized ไม่มี single point of failure จึงทนต่อการ crash ได้ดีกว่า
+- C. Lamport และ Ricart–Agrawala ใช้ข้อความน้อยกว่า แต่ไม่รับประกันว่ามีโปรเซสใน critical section ได้ครั้งละหนึ่งตัว
+- D. แบบ centralized ให้สิทธิ์เข้าตามลำดับ happened-before ได้ดีกว่าทั้งสองอัลกอริทึม
+
+<Solution label="ดูเฉลย">
+
+**ตอบ A** · B ผิดเพราะ centralized **มี** single point of failure (coordinator) แต่มีแค่จุดเดียว · C ผิดสองต่อ: Lamport/R–A ใช้ข้อความ**มากกว่า** (3(N−1), 2(N−1) เทียบกับ 3) และทั้งคู่รับประกัน safety · D ผิดเพราะ centralized เรียงแบบ FIFO ตามที่ข้อความมาถึง **ไม่ใช่** happened-before
+
+</Solution>
+
+</Example>
+
+## Election
+
+หลายอัลกอริทึมต้องมี**ผู้ประสานงาน (coordinator) หนึ่งตัว** เช่น centralized mutual exclusion, single-leader database, job scheduler, partition assignment จึงต้องมีอัลกอริทึมเลือกตั้ง
+
+<Def title="แนวคิดพื้นฐานของ election">
+
+- ทุก process มี **ID ไม่ซ้ำกัน**
+- process อาจ **up** (ทำงาน) หรือ **down** (crash)
+- อัลกอริทึม election ต้องหา **process ที่ ID สูงที่สุดที่ยัง up อยู่** ให้ทุกคนรู้ตรงกัน
+
+</Def>
+
+## Bully algorithm
+
+**Setup:** N process $P_0 \dots P_{N-1}$ ทุกตัวรู้ ID ของทุกตัว แต่**ไม่รู้ว่าใคร up ใคร down**
+
+เมื่อ $P_k$ สังเกตว่า coordinator ตาย จะเริ่ม election:
+
+1. ส่ง **ELECTION** (มี ID ตัวเอง) ไปหา**ทุกตัวที่ ID สูงกว่า** แล้วรอ OK ("คุณใหญ่กว่าผม ยังอยู่ไหม?")
+2. **ไม่มีใครตอบ** → $P_k$ ชนะ
+3. **มีคนตอบ** → ตัวที่สูงกว่าจะรับช่วงต่อ $P_k$ หยุด
+4. ผู้ชนะส่ง **COORDINATOR** (มี ID ตัวเอง) ไปบอกทุกตัว
+
+เมื่อ process ได้รับ ELECTION: ตอบ **OK** แล้ว**จัด election ของตัวเอง** (ถ้ายังไม่ได้จัด) · **The comeback:** process ที่ restart กลับมาจะเริ่ม election ใหม่ (ถ้ามันมี ID สูงสุดก็จะ "bully" ยึดตำแหน่งคืน)
+
+<Figure src="w9-bully" caption="(a) P4 จัด election (b) P5, P6 ตอบให้ P4 หยุด (c) P5, P6 ต่างจัด election ของตัวเอง (d) P6 บอก P5 ให้หยุด (e) P6 ชนะและบอกทุกตัว" width={300} />
+
+- **Performance:** ดีที่สุด **N−2 ข้อความ** (ตัวที่ ID รองจาก coordinator ที่ตายเป็นคนเห็นก่อน ประกาศตัวเองได้เลย ส่ง COORDINATOR ให้อีก N−2 ตัว) · แย่ที่สุด **O(N²)** (ตัวที่ ID ต่ำสุดเป็นคนเห็นก่อน ทุกตัวไล่จัด election ต่อกันเป็นทอดๆ)
+
+<Warn title="Split brain ใน Bully">
+
+ถ้า coordinator แค่**ช้า (ไม่ได้ตาย)** คนอื่นอาจคิดว่าตายแล้วเลือกตัวใหม่ → มี **coordinator สองตัวพร้อมกัน = split brain** (ปัญหาเพราะแยกตายกับช้าไม่ออก ซึ่งจะถูกแก้ด้วย epoch/term ในบท consensus)
+
+</Warn>
+
+## Ring algorithm
+
+**Setup:** process เรียงเป็นวงตรรกะ ทุกตัวรู้ลำดับในวง (**ไม่มี token**)
+
+1. ตัวที่เห็นว่า coordinator ตาย ส่ง **ELECTION ที่มี ID ตัวเอง** ไปให้ตัวถัดไปในวง
+2. ใครได้รับ ELECTION ก็**ต่อ ID ตัวเองลงไปในข้อความ**แล้วส่งต่อ ถ้าตัวถัดไปตาย ให้ข้ามไปตัวที่ยังอยู่
+3. ข้อความวนครบกลับมาถึงผู้เริ่ม → **ID สูงสุดในข้อความคือผู้ชนะ**
+4. ผู้เริ่มส่ง **COORDINATOR (ID ผู้ชนะ)** วนอีกรอบ พอครบรอบก็ลบทิ้ง
+
+<Figure src="w9-ring-election" caption="P3 และ P6 เห็นพร้อมกันว่า P7 ตาย ต่างคนต่างส่ง ELECTION วน ข้อความทั้งสองสะสม ID ครบชุดเดียวกัน" width={560} />
+
+- **หลาย election พร้อมกันก็ได้ผลเดียวกัน:** ในตัวอย่าง P3 และ P6 ต่างเริ่ม election ทั้งสองข้อความวนครบรอบแล้วกลายเป็น COORDINATOR ที่มีสมาชิกชุดเดียวกัน เรียงเหมือนกัน (ID สูงสุดคือ 6) พอวนครบอีกรอบก็ถูกลบทั้งคู่ ไม่ขัดกัน
+- **Performance:** ประมาณ **2N ข้อความ** ต่อ election (ELECTION วน 1 รอบ + COORDINATOR วน 1 รอบ)
+
+<ElectionSim />
+
+<Compare>
+
+<CompareItem title="Bully">
+
+- ส่งตรงหาตัวที่ ID สูงกว่า
+- ดีสุด N−2 · แย่สุด O(N²)
+- เร็วถ้าตัว ID สูงเห็นก่อน
+
+</CompareItem>
+
+<CompareItem title="Ring">
+
+- ส่งต่อกันในวง สะสม ID
+- ≈ 2N เสมอ (ไม่ขึ้นกับใครเริ่ม)
+- หลาย election พร้อมกันได้ผลเดียวกัน
+
+</CompareItem>
+
+</Compare>
+
+## Coordination ในทางปฏิบัติ
+
+distributed lock และ leader election ในระบบจริง**มักใช้ coordination service** เช่น **Apache ZooKeeper** และ **etcd** ซึ่งภายนอกให้บริการแบบ centralized กับ client แต่ภายในรันเป็นระบบกระจาย 3–5 node ที่ใช้ **consensus** เพื่อทนความผิดพลาด (บทที่ 3 และ 6)
+
+<Figure src="w9-zk-service" caption="ZooKeeper service: server หลายตัว (มี leader) ให้บริการ client จำนวนมาก" width={520} />
+
+## สรุปท้ายบท
+
+| เรื่อง | ต้องจำ |
+|---|---|
+| คุณสมบัติ ME | Safety (≤ 1 ตัวใน CS) · Liveness (ไม่ deadlock / starvation) · Ordering (happened-before) · Efficiency |
+| Centralized | 3 ข้อความ, delay 2, FIFO ไม่ใช่ HB · single point of failure · ความเงียบกำกวม |
+| Lamport ME | คิวเรียง (ts, ID) · เข้าเมื่อหัวคิว + REPLY ครบ · 3(N−1) · ต้อง FIFO lossless · ตัวไหน crash ทุกตัวหยุด |
+| Ricart–Agrawala | ไม่อยากใช้ = OK ทันที · อยากใช้ = ts น้อยกว่าชนะ อีกฝั่งเข้าคิว · 2(N−1) · delay 2 ถ้าขนาน |
+| Token ring | 1…∞ ข้อความ, delay 0…N−1, ไม่ HB · token หายตรวจยาก |
+| ข้อสรุป | แบบกระจายอ่อนไหวต่อ crash มากกว่า → ใช้ centralized ในทางปฏิบัติ |
+| Bully | ส่งหาตัว ID สูงกว่า · ไม่มีใครตอบ = ชนะ · ดีสุด N−2 แย่สุด O(N²) · ช้า ≠ ตาย → split brain |
+| Ring | ต่อ ID ในข้อความ วนครบ ID สูงสุดชนะ · ≈ 2N |
+
+<Tip title="บทต่อไป">
+
+แทนที่จะเขียนอัลกอริทึมเหล่านี้เอง (ซึ่งยากและพังง่าย) บทที่ 3 จะใช้ **ZooKeeper** เป็นบริการ coordination สำเร็จรูป: lock ด้วย ephemeral sequential znode ก็คือ "คิวของ centralized ME" ที่ถูกเก็บไว้ใน ZooKeeper นั่นเอง
+
+</Tip>
+
+## โจทย์ท้ายบท (แนวข้อสอบ)
+
+<QuizSet id="2" standalone />

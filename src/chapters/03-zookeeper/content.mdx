@@ -1,0 +1,293 @@
+บทที่แล้วเห็นแล้วว่าการเขียน lock และ election เองให้ถูกนั้นยาก ใช้หลายอัลกอริทึม และพังง่ายเมื่อมี crash **ทางแก้คือใช้บริการ coordination ภายนอก (coordination service)** ให้ client ทุกตัวมาประสานกันผ่านบริการเดียว ตัวที่ดังที่สุดคือ **Apache ZooKeeper** บทนี้ดูว่า ZooKeeper ให้เครื่องมืออะไรบ้าง แล้วประกอบเป็น lock, leader election, config และ service discovery ได้อย่างไร (การบ้าน HW1 ใช้เนื้อหาบทนี้โดยตรง)
+
+## Apache ZooKeeper
+
+- coordination service แบบ open-source เริ่มจาก **Yahoo** ใช้ในระบบใหญ่ๆ เช่น **Hadoop, Kafka, HBase**
+- ทำงาน **2 ระดับ**
+  - **ภายนอก:** ให้ coordination primitive แก่ client ได้เป็นพันตัว → locking, leader election, configuration, service discovery
+  - **ภายใน:** ตัวมันเองเป็นระบบกระจายขนาดเล็ก **3–5 server** (เรียกว่า ensemble)
+
+<Figure src="w9-zk-service" caption="client จำนวนมากต่อเข้า ZooKeeper service ที่ภายในมี server หลายตัว (หนึ่งในนั้นเป็น leader)" width={520} />
+
+## Data model: znode
+
+ZooKeeper **แปลงปัญหา coordination ทุกแบบให้กลายเป็นปัญหาเดียวกัน** คือการทำ operation บน data object ที่เรียกว่า **znode**
+
+<Def title="ZooKeeper data model">
+
+- namespace จัดเป็น**ต้นไม้ (tree)** เหมือน file system ทุก znode มี path ไม่ซ้ำ เช่น `/app1/p1`
+- แต่ละ znode เก็บ**ข้อมูล coordination ขนาดเล็กที่เปลี่ยนไม่บ่อย** (ไม่ใช่ database)
+- **ไม่มี blocking operation** → ทุก request ได้คำตอบทันที (การ "รอ" ทำด้วย watch แทน)
+- write **แทนที่ข้อมูลทั้งหมดของ znode** (ไม่มี partial update)
+
+</Def>
+
+<Figure src="w10-tree" caption="ตัวอย่าง namespace ของ ZooKeeper" width={380} />
+
+## ประเภทของ znode
+
+|  | ไม่มี sequence | มี sequence (ZooKeeper ต่อเลขเพิ่มขึ้นเรื่อยๆ ท้ายชื่อ) |
+|---|---|---|
+| **Persistent** — อยู่จนกว่าจะถูกลบเอง | config, service registry | queue |
+| **Ephemeral** — ถูกลบอัตโนมัติเมื่อ session ของ client ที่สร้าง**ปิดหรือหมดอายุ** | presence detection (ใครยังอยู่) | **lock, leader election** |
+
+<Figure src="w10-znode-types" caption="ตัวอย่างการใช้ znode แต่ละประเภท" width={600} />
+
+<Tip title="หัวใจของ ephemeral">
+
+ephemeral znode ผูกกับ **session** ของ client ถ้า client crash จน session หมดอายุ (ไม่ส่ง heartbeat เกิน session timeout) ZooKeeper จะลบ znode ให้เอง → **lock ที่ถือโดยคนที่ตายไปแล้วจะถูกปลดอัตโนมัติ** ไม่เกิด deadlock (HW1 ข้อ A3 ทดลองเรื่องนี้)
+
+</Tip>
+
+## Operations
+
+| Operation | ทำอะไร |
+|---|---|
+| `create` | สร้าง znode ใหม่ (**ล้มเหลวถ้ามีอยู่แล้ว** → ใช้ทำ lock ได้) |
+| `delete` | ลบ znode |
+| `exists` | เช็กว่า znode มีอยู่ไหม (ตั้ง watch ได้) |
+| `get` | อ่านข้อมูล **+ version number** |
+| `get_children` | ขอรายชื่อลูกของ znode |
+| `set` | อัปเดตข้อมูล (atomic, ไม่มี partial update) |
+
+- ทุกครั้งที่อ่านจะได้ **version number**: เริ่มที่ **0** และ **+1 ทุกครั้งที่ write**
+- ทุก operation เป็นแบบ **non-blocking**
+
+<Example title="โปรแกรมแรก (Kazoo Python client)">
+
+```python
+from kazoo.client import KazooClient
+zk = KazooClient(hosts='127.0.0.1:2181'); zk.start()   # 1. connect
+zk.create("/hello", b"world")                          # 2. create
+data, stat = zk.get("/hello")                          # 3. read → world, version 0
+zk.set("/hello", b"ZooKeeper!")                        # 4. update
+data, stat = zk.get("/hello")                          # 5. read → ZooKeeper!, version 1
+zk.delete("/hello"); zk.stop()                         # 6-7. delete, disconnect
+```
+
+ผลลัพธ์: `Created /hello with data: world` → `Read /hello: world` `Version: 0` → `Updated` → `Read /hello: ZooKeeper!` `Version: 1` → `Deleted /hello`
+
+</Example>
+
+## Watches และ notifications
+
+**ปัญหา:** จะรอ lock โดยไม่ block ได้อย่างไร? วนถาม (polling) ซ้ำๆ ก็เปลือง
+
+**ทางแก้:** ตั้ง **watch** = "บอกฉันทีเมื่อ znode นี้เปลี่ยน"
+
+<Figure src="w10-watch" caption="(1) c2 อ่านรายการ task (ว่าง) และตั้ง watch (2) c1 สร้าง task ใหม่ c2 ได้รับแจ้ง (3) c2 อ่านลูกของ /tasks ใหม่แล้วเห็น task" width={560} />
+
+<Warn title="watch เป็นแบบใช้ครั้งเดียว (one-shot)">
+
+การเปลี่ยนแปลงหนึ่งครั้งทำให้เกิด notification **หนึ่งครั้ง** แล้ว watch ก็หมดไป ถ้าอยากดูต่อ**ต้องตั้ง watch ใหม่** (ปกติตั้งพร้อมกับการอ่านครั้งถัดไป) และ notification บอกแค่ว่า "มีอะไรเปลี่ยน" ต้องไปอ่านใหม่เองว่าเปลี่ยนเป็นอะไร
+
+</Warn>
+
+## Versions: อัปเดตพร้อมกันอย่างปลอดภัย
+
+**ปัญหา:** จะทำ operation แบบมีเงื่อนไขอย่าง **compare-and-set** หรือ **read-modify-write** ได้อย่างไร (ไม่ให้สองคนเขียนทับกัน)
+
+**ทางแก้:**
+
+- ทุก znode มี version ที่ **+1 ทุกครั้งที่ write**
+- `set` และ `delete` รับ **expected version** ได้ → **สำเร็จก็ต่อเมื่อ expected version ตรงกับ version ปัจจุบัน** ไม่งั้นล้มเหลว (BadVersion)
+
+<Figure src="w10-version" caption="(1) c1 เขียน /config version 1 (2) c2 อ่านแล้วเขียนเป็น version 2 (3) c1 พยายามเขียนโดยอ้าง version เก่า จึงล้มเหลว" width={560} />
+
+<Example title="ข้อสอบตัวอย่าง ข้อ 3">
+
+znode `/config` มี version = 5 ไคลเอนต์ C1 และ C2 อ่านค่าได้ version = 5 ทั้งคู่ แล้วต่างส่ง `set(/config, ค่าใหม่, version = 5)` โดย leader ประมวลผลคำขอของ C1 ก่อน ผลลัพธ์คือข้อใด
+
+- A. ทั้งสองสำเร็จ โดยค่าของ C2 ทับค่าของ C1 (version = 7)
+- B. C1 สำเร็จ (version กลายเป็น 6) ส่วน C2 ล้มเหลว
+- C. ทั้งสองล้มเหลว เพราะมีการเขียนพร้อมกัน
+- D. C2 ถูก block จนกว่า C1 เขียนเสร็จ แล้วจึงเขียนสำเร็จ
+
+<Solution label="ดูเฉลย">
+
+**ตอบ B** · C1 มาก่อน version ตรง (5) → สำเร็จ version เป็น 6 · C2 อ้าง version 5 แต่ตอนนี้เป็น 6 แล้ว → ล้มเหลว (ต้อง get ใหม่แล้วลองอีกครั้ง) · A ผิดเพราะมี version check · C ผิดเพราะ leader เรียง write ทีละตัว ตัวแรกสำเร็จเสมอ · D ผิดเพราะ ZooKeeper **ไม่มี blocking operation**
+
+</Solution>
+
+</Example>
+
+<ZkVersionSim />
+
+## Lock v1: Simple lock
+
+<Compare>
+
+<CompareItem title="Acquire">
+
+1. ลอง `create` ephemeral znode `/lock`
+2. สำเร็จ → ได้ lock!
+3. ล้มเหลว (มีอยู่แล้ว) → มีคนถือ lock อยู่:
+   - ตั้ง watch บน `/lock`
+   - รอ notification (block เฉพาะฝั่ง client)
+   - ได้รับแจ้ง → กลับไปข้อ 1
+
+</CompareItem>
+
+<CompareItem title="Release">
+
+1. ลบ `/lock`
+2. การลบนี้ทำให้ **client ที่รออยู่ทุกตัว**ได้รับ notification
+
+</CompareItem>
+
+</Compare>
+
+**ทำไมต้อง ephemeral?** ถ้า client ที่ถือ `/lock` crash ก่อนจะลบ ZooKeeper จะลบ ephemeral node ให้เองเมื่อ session timeout → ไม่เกิด deadlock จากคนถือ lock ที่ตายไปแล้ว
+
+<Warn title="ข้อเสียของ Lock v1">
+
+- **Race condition:** ถ้า `/lock` ถูกลบ (release) **หลังจาก** create ล้มเหลวแต่**ก่อน**ที่ client จะตั้ง watch → client จะรอ notification ที่ไม่มีวันมาถึง (รอตลอดไป) · วิธีกัน: ใช้ `exists(path, watch=…)` ที่**เช็กและตั้ง watch ใน call เดียว** ถ้าได้ None แปลว่าหายไปแล้ว ให้ลอง create ใหม่ทันที (ตามโค้ด `LockV1` ใน HW1)
+- **Herd effect:** มี N client รออยู่ → ตอนปล่อย lock **ทุกตัว**ได้รับแจ้ง ทุกตัวแห่กันไป create `/lock` แต่**สำเร็จแค่ตัวเดียว** ที่เหลือเสียแรงเปล่า (ยิ่ง client เยอะยิ่งแย่)
+
+</Warn>
+
+## Lock v2: Sequential ephemeral znodes
+
+**Acquire:**
+
+1. สร้าง `/lock/lock-` ด้วย flag **ephemeral + sequence** (ZooKeeper ต่อเลขให้ เช่น `lock-0000000004`)
+2. `get_children` ของ `/lock` แล้วเรียงตามเลข
+3. ถ้าของเรา**เลขน้อยสุด** → ได้ lock จบ
+4. ไม่งั้น หา znode ที่**อยู่ก่อนเราหนึ่งตัว (predecessor)**
+5. **เช็กว่ายังอยู่และตั้ง watch บนมันใน call เดียว**
+   - ถ้าหายไปแล้ว → กลับไปข้อ 2
+   - ถ้ายังอยู่ → รอ notification แล้วกลับไปข้อ 2
+
+**Release:** ลบ znode ของตัวเอง → แจ้งเตือน**เฉพาะ client ตัวถัดไป**
+
+| znode ใต้ `/lock` | บทบาท |
+|---|---|
+| lock-0000000003 | ← holder |
+| lock-0000000004 | watch 03 |
+| lock-0000000005 | watch 04 |
+| lock-0000000006 | watch 05 |
+
+<Tip title="เชื่อมกับบทที่ 2">
+
+ลำดับ znode แบบ sequential นี้ก็คือ **request queue ของ centralized mutual exclusion** (บทที่ 2) ที่ถูกเก็บไว้ใน ZooKeeper นั่นเอง (FIFO ตามเลขที่ได้)
+
+</Tip>
+
+<Warn title="ทำไมได้ notification แล้วต้องกลับไป list children ใหม่ (ไม่ใช่ถือว่าได้ lock เลย)">
+
+predecessor ที่หายไปอาจ**ไม่ใช่ holder** แต่เป็นตัวที่รออยู่แล้ว crash ไป เช่น 03 ถือ lock, 04 crash → 05 ได้รับแจ้ง แต่ 03 ยังถืออยู่ ถ้า 05 ถือว่าตัวเองได้ lock เลยจะมี 2 ตัวใน CS → ผิด safety ที่ถูกคือ 05 list ใหม่ เห็นว่ายังไม่ใช่ตัวน้อยสุด จึงไป watch 03 แทน
+
+</Warn>
+
+<ZkLockSim />
+
+## ใช้ ZooKeeper ทำ leader election
+
+**recipe เดียวกับ Lock v2** แค่ตีความ "znode เลขน้อยสุด" ว่าเป็น **leader**
+
+1. ผู้สมัครแต่ละตัวสร้าง `/election/n-` แบบ **EPHEMERAL + SEQUENCE**
+2. list ลูกของ `/election` แล้วเรียงตามเลข
+3. ของเราเลขน้อยสุด → เราเป็น leader จบ
+4. ไม่งั้น watch **เฉพาะ znode ก่อนหน้าเรา** (เช็กและ watch ใน call เดียว ถ้าหายไปแล้วกลับข้อ 2)
+
+เมื่อ leader crash: session หมดอายุ → znode ของมันถูกลบ → **แจ้งเฉพาะผู้สมัครตัวถัดไป** ซึ่งกลับไปข้อ 2
+
+<Tip>
+
+**notification แปลว่า "ไปดูใหม่" ไม่ใช่ "คุณชนะแล้ว"** (เหตุผลเดียวกับ Lock v2)
+
+</Tip>
+
+## ใช้ ZooKeeper ทำ configuration management
+
+เก็บค่าตั้งค่าที่เปลี่ยนไม่บ่อยใน **PERSISTENT** znode เช่น `/config/db = "10.20.30.100"`
+
+1. client แต่ละตัวอ่าน znode ครั้งเดียวแล้ว**ตั้ง watch**
+2. admin เปลี่ยนค่า → client ที่ watch อยู่ทุกตัวได้รับแจ้ง อ่านใหม่ แล้วตั้ง watch ใหม่
+3. admin สองคนแก้พร้อมกัน → **version check ทำให้สำเร็จแค่คนเดียว**
+
+ข้อมูลที่นิยมเก็บ: feature flag, cluster membership, partition ไหนอยู่ node ไหน
+
+<Figure src="w10-partition" caption="routing tier ใช้ ZooKeeper ติดตามว่า partition ไหนอยู่บน node ไหน (Kleppmann Fig 6-8)" width={600} />
+
+## ใช้ ZooKeeper ทำ service discovery
+
+instance ที่ทำงานอยู่แต่ละตัว**ลงทะเบียนตัวเอง** รายชื่อ instance ที่ยังมีชีวิต = **ลูกของ znode หนึ่งตัว**
+
+1. instance เริ่มทำงาน → สร้าง **EPHEMERAL** znode ใต้ `/services/.../` เก็บ address
+2. client หรือ load balancer list ลูกของ `/services/.../` แล้วตั้ง watch
+3. instance ใหม่เข้ามาหรือ crash → znode โผล่/หาย → คนที่ watch ได้รับแจ้ง
+4. คนที่ watch list ใหม่แล้วตั้ง watch ใหม่
+
+```text
+/services
+  /api
+    /host-a  → "10.0.1.15:8080"
+    /host-b  → "10.0.1.23:8080"
+  /db
+    /host-c  → "10.0.2.10:5432"
+```
+
+host-b crash → `/services/api/host-b` หายไปเอง (ephemeral) → load balancer เลิกส่ง request ไปหา
+
+## ภายใน ZooKeeper: ensemble
+
+<Figure src="w10-ensemble" caption="client แต่ละตัวต่อ server ตัวใดก็ได้ใน ensemble แต่ write ทุกอันถูกส่งไปที่ leader" width={460} />
+
+- **3 หรือ 5 server** แต่ละตัวมี**สำเนาข้อมูลครบ**
+- client ต่อ server ตัวใดก็ได้ แต่เห็นเป็นบริการเดียว
+- **Write → ส่งไปที่ leader เสมอ** leader เรียงลำดับ write แต่ละอัน และต้อง**ได้ majority ยอมรับ**
+- **Read → server ที่ client ต่ออยู่ตอบเองเลย** เร็ว แต่**อาจได้ค่าเก่า (stale) เล็กน้อย**
+- ทำงานได้ตราบที่ **majority ยังอยู่**: 3 server ทนเสียได้ 1 · 5 server ทนเสียได้ 2
+- การเลือก leader ของ ensemble **≠** recipe leader election ข้างบน (recipe ข้างบนคือให้ client ใช้ ZooKeeper เลือก leader ของ client เอง)
+- การทำให้สำเนาเหมือนกันทุกตัวใช้โปรโตคอล **Zab** (บทที่ 6)
+
+### Leader election ภายใน ensemble
+
+- **ใช้แนวคิดคล้าย Bully**
+- แต่ละ server มี **id(s)** (ID ไม่ซ้ำ) และ **tx(s)** (transaction counter = transaction ล่าสุดที่ประมวลผลแล้ว หรือ zxid)
+- **เกณฑ์:** **tx สูงสุดชนะ** (ข้อมูลใหม่ที่สุด) ถ้า tx เท่ากัน → **id สูงสุดชนะ**
+- **ขั้นตอน:**
+  1. follower broadcast **ELECTION(id, tx)** เมื่อสงสัยว่า leader ตาย หรือเมื่อได้รับ ELECTION แล้วคิดว่าตัวเองเหมาะกว่า
+  2. เมื่อได้รับ ELECTION แต่ละ server อัปเดตว่าตัวเองเชื่อว่าใครควรเป็น leader แล้ว broadcast ELECTION ที่อัปเดต
+  3. server ที่ได้การยอมรับจาก **majority** เป็น leader
+
+<Figure src="w10-zk-election" caption="vote เขียนเป็น (server id, zxid): s1 = (1,6), s2 = (2,5), s3 = (3,5)" width={520} />
+
+<Example title="อ่านรูปตัวอย่าง">
+
+server s1, s2, s3 เริ่มด้วยการโหวตตัวเอง (1,6), (2,5), (3,5) ใครชนะ?
+
+<Solution>
+
+zxid ของ s1 = 6 สูงสุด (ข้อมูลใหม่สุด) → s2 และ s3 เปลี่ยนโหวตเป็น (1,6) แล้ว broadcast ใหม่ · s1 ไม่เปลี่ยน · ทั้งสามได้โหวตเดียวกันจาก quorum → **เลือก s1** ทั้งที่ id ของ s1 น้อยสุด เพราะ**ความใหม่ของข้อมูล (tx) มาก่อน id**
+
+</Solution>
+
+</Example>
+
+## สรุปท้ายบท
+
+| เรื่อง | ต้องจำ |
+|---|---|
+| ZooKeeper | coordination service · ภายนอกให้ primitive · ภายในเป็น ensemble 3–5 server |
+| znode | tree · ข้อมูลเล็ก เปลี่ยนไม่บ่อย · non-blocking · write ทับทั้งก้อน |
+| Persistent / Ephemeral | ephemeral หายเองเมื่อ session ปิด/หมดอายุ · sequence = ต่อเลขเพิ่มขึ้น |
+| Version | เริ่ม 0, +1 ทุก write · set/delete ระบุ expected version → compare-and-set |
+| Watch | one-shot ต้องตั้งใหม่ · notification = ไปดูใหม่ |
+| Lock v1 | create /lock ephemeral · ปัญหา race (แก้ด้วย exists+watch call เดียว) และ herd effect |
+| Lock v2 | ephemeral + sequential · เลขน้อยสุดได้ lock · watch เฉพาะตัวก่อนหน้า · release แจ้งแค่ตัวถัดไป |
+| Leader election | recipe เดียวกับ Lock v2 · เลขน้อยสุด = leader |
+| Config / discovery | config = persistent + watch + version · discovery = ephemeral ใต้ /services |
+| Ensemble | write ผ่าน leader + majority · read ที่ server ตัวเอง (อาจ stale) · 3 ทน 1, 5 ทน 2 |
+| ZK internal election | tx (zxid) สูงสุดชนะ · เสมอใช้ id สูงสุด · ต้องได้ majority |
+
+<Tip title="บทต่อไป">
+
+read ของ ZooKeeper อาจได้ค่าเก่า แล้ว "ถูกต้อง" แค่ไหนถึงจะพอ? บทที่ 4 นิยาม **consistency model** ต่างๆ และสรุปว่า ZooKeeper ให้ **sequential consistency**
+
+</Tip>
+
+## โจทย์ท้ายบท (แนวข้อสอบ)
+
+<QuizSet id="3" standalone />

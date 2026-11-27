@@ -1,0 +1,231 @@
+หลายปัญหาที่เรียนมาทั้งเทอมคือปัญหาเดียวกันในคราบต่างกัน: **ทำให้หลายเครื่องตกลงกันได้แม้บางเครื่องพัง** ซึ่งเรียกว่า **consensus** บทนี้อธิบายหลักการที่ทุกอัลกอริทึม consensus ใช้ร่วมกัน (majority ที่ซ้อนกัน + epoch/term) แล้วลงรายละเอียด **Raft** (เลือก leader, replicate log, network แยก) และ **Zab** ของ ZooKeeper · ข้อสอบชอบให้**ดูสถานะ log ของแต่ละ server แล้วถามว่าใครชนะ election / entry ไหน commit แล้ว**
+
+## Consensus: ตกลงกันได้แม้มีความผิดพลาด
+
+ปัญหาที่เป็น "การตกลงกัน" ในวิชานี้:
+
+- **Replication** (Lecture 4): ทุก replica ต้อง apply write ในลำดับเดียวกัน
+- **Transactions** (Lecture 7): ทุก participant commit พร้อมกัน หรือ abort พร้อมกัน
+- **Coordination** (Lecture 9): ใครถือ lock ใครเป็น leader
+- **Consistency** (Lecture 11): replica ตกลงลำดับเดียวของ write (sequential consistency)
+
+<Def title="Consensus">
+
+process หนึ่งตัวหรือมากกว่า**เสนอค่า (propose)** แล้ว**ทุก process ที่ยังทำงานถูกต้อง (correct) ตกลงเลือกค่าเดียวกันในบรรดาค่าที่เสนอ** แม้บาง process จะ fail
+
+**แก้ consensus ได้ครั้งเดียว ก็สร้างทุกอย่างข้างบนต่อยอดได้**
+
+</Def>
+
+### ข้อกำหนดของ consensus
+
+| ข้อกำหนด | ความหมาย |
+|---|---|
+| **Agreement** | process ที่ correct ทุกตัว**ตัดสินค่าเดียวกัน** |
+| **Validity** | ค่าที่ตัดสินต้อง**เป็นค่าที่มีคนเสนอจริง** (กันคำตอบมักง่ายแบบ "ตัดสิน null เสมอ") |
+| **Termination** | process ที่ correct ทุกตัว**ตัดสินได้ในที่สุด** แม้บางตัว crash |
+
+**ทำไมยาก?** เพราะ**แยกไม่ออกว่า process ที่ไม่ตอบนั้น crash หรือแค่ช้า** · ในทางปฏิบัติจึงใช้ **timeout** เพื่อสงสัยว่า crash (ซึ่งบางทีก็สงสัยผิด) หรือใช้ความสุ่ม (randomness)
+
+## หัวใจ: majority ที่ซ้อนกัน
+
+- consensus ต้องใช้ **strict majority** ของ node ในการตัดสินอะไรก็ตาม
+- **2f + 1 node ทน crash ได้ f ตัว**: 3 node ทน 1 · 5 node ทน 2 (ZooKeeper บทที่ 3)
+- **majority สองกลุ่มใดๆ ต้องมี node ร่วมกันอย่างน้อยหนึ่งตัว** เช่น ใน 5 node \{A, B, C\} กับ \{C, D, E\} มี C ร่วม
+- ดังนั้น**ทุกการตัดสินใจใหม่จะไปถึงอย่างน้อยหนึ่ง node ที่เห็นการตัดสินใจก่อนหน้า**
+- **ทำไมสำคัญ:** การตัดสินใจ "อยู่รอด" แม้ node ที่ตัดสินจะตายไป การโหวตครั้งหลังจึง**ลบล้างของเดิมไม่ได้**
+
+<Tip title="สูตร majority">
+
+majority ของ n node $= \lfloor n/2 \rfloor + 1$ · ทน crash ได้ $f = \lfloor (n-1)/2 \rfloor$ · n คู่ไม่ช่วยอะไร: 4 node ต้องการ majority 3 ทนได้แค่ 1 เท่ากับ 3 node
+
+</Tip>
+
+<MajorityViz />
+
+## Epoch และ quorum: สูตรร่วมของทุกอัลกอริทึม
+
+อัลกอริทึม consensus หลักๆ (Paxos, Raft, Zab) ทำงานแบบเดียวกัน:
+
+- **ทุก epoch:** majority โหวตเลือก leader คนใหม่ที่มี **epoch number สูงขึ้น**
+- **ทุกการตัดสินใจ:** leader ขอให้ majority ยอมรับข้อเสนอของตน
+  - node ยอมรับข้อเสนอ**ก็ต่อเมื่อยังไม่เคยเห็น epoch ที่สูงกว่า**
+  - อาจมี leader สองตัวชั่วขณะ แต่**ตัวที่ epoch สูงกว่าชนะ**
+
+<Example title="ตัวอย่างในสไลด์: leader เก่าถูกโหวตแพ้">
+
+5 node: C, D, E เลือก E เป็น leader ของ epoch 2 · leader เก่า A (epoch 1) ยังไม่รู้ตัว ส่งข้อเสนอไปหา A, B, C ผลเป็นอย่างไร?
+
+<Solution>
+
+C เคยเห็น epoch 2 แล้ว → **โหวต no** · A ได้แค่ 2 จาก 5 เสียง (ตัวเองกับ B) → **ไม่ถึง majority แพ้** · เพราะ majority สองกลุ่ม (\{C, D, E\} ที่เลือก epoch 2 และ \{A, B, C\} ที่ A ต้องการ) ต้องซ้อนกันเสมอ **leader ที่ล้าสมัยจะถูกโหวตแพ้เสมอ**
+
+</Solution>
+
+</Example>
+
+## Raft (1): setting, role และ term
+
+- **Raft (2014)** ออกแบบมาให้**เข้าใจง่ายกว่า Paxos** (Lamport, 1989)
+- **Setting:**
+  - กลุ่ม server ขนาดคงที่ ปกติ **3 หรือ 5** ทุกตัวรัน**state machine เดียวกัน** (เช่น key-value store) และ apply log entry **ในลำดับเดียวกัน**
+  - server crash และ restart ได้ · ข้อความหาย ล่าช้า หรือสลับลำดับได้ · **Raft ไม่รองรับ Byzantine server** (server ที่โกหกหรือประสงค์ร้าย)
+  - ด้วย **2f + 1 server ทน crash ได้ f ตัว** (5 ตัวเสียได้ 2)
+- **Role และ term:**
+  - แต่ละ server เป็นได้ 3 บทบาท: **follower, candidate, leader** · ทุกตัว**เริ่มเป็น follower**
+  - **leader รับผิดชอบ replicate log** ไปให้ follower
+  - เวลาถูกแบ่งเป็น **term** ที่มีเลขเพิ่มขึ้นเรื่อยๆ · **ทุก term เริ่มด้วย election และมี leader ได้ไม่เกินหนึ่งตัว** (แนวคิดเดียวกับ ballot ของ Paxos และ epoch ของ Zab)
+  - **ทุกข้อความแนบ term ของผู้ส่ง:** ข้อความที่ term เก่ากว่า**ถูกปฏิเสธ** · leader หรือ candidate ที่**เห็น term สูงกว่า จะรับ term นั้นแล้วกลายเป็น follower**
+
+## Raft (2): leader election
+
+<Figure src="w13-raft-states" caption="follower → candidate (ไม่ได้ heartbeat จน timeout) → leader (ได้ majority) · leader/candidate กลับเป็น follower เมื่อเห็น term สูงกว่า" width={560} />
+
+1. leader ส่ง **heartbeat** สม่ำเสมอ · ถ้า follower **ไม่ได้ยินอะไรจนหมด election timeout** → ถือว่า leader ตาย
+2. follower กลายเป็น **candidate**: **บวก term 1**, **โหวตให้ตัวเอง**, ส่ง **RequestVote** ไปหาทุก server
+3. แต่ละ server **โหวตได้ไม่เกิน 1 ครั้งต่อ term** ให้ candidate **ตัวแรกที่มาขอ** (และต้องผ่านกฎ log ใหม่พอ ดู Raft (5))
+4. ผลได้ 3 แบบ:
+   - **ชนะ majority** → เป็น leader เริ่มส่ง heartbeat
+   - **ได้ยินจาก leader ที่ term ≥ ของตัวเอง** → กลับเป็น follower
+   - **คะแนนแตก (split vote)** → timeout แล้วลองใหม่ใน term ถัดไป
+5. แต่ละ server **สุ่ม election timeout (150–300 ms)** → มักมีตัวเดียวที่ timeout ก่อนแล้วชนะก่อนคนอื่นเริ่ม → split vote จึงเกิดยาก
+
+## Raft (3): log replication
+
+<Figure src="w13-raft-flow" caption="1. client ส่งคำสั่ง 2. leader ส่ง AppendEntries 3. follower ตอบ success 4. commit แล้วจึงตอบ client" width={620} />
+
+1. client ส่งคำสั่งไปที่ **leader** (follower จะ redirect client ไปหา leader)
+2. leader ต่อ entry **⟨command, term, index⟩** ลง log ของตัวเอง แล้วส่ง **AppendEntries** ไปหา follower ทุกตัว
+3. follower เขียน entry ลงดิสก์แล้วตอบ "success"
+4. เมื่อ **majority (นับ leader ด้วย)** ตอบแล้ว → entry นั้น **committed** · leader apply แล้วตอบ client
+
+**Consistency check:** AppendEntries แต่ละครั้งแนบ **index และ term ของ entry ก่อนหน้า entry ใหม่**ไปด้วย ถ้า log ของ follower ไม่มี entry ที่ตรงกันตรงนั้น จะ**ปฏิเสธ** · leader จะถอยหลังทีละตัวจนเจอจุดที่ log ตรงกัน แล้ว**เขียนทับ log ของ follower ตั้งแต่จุดนั้น**ให้เหมือนของ leader
+
+## Raft (4): committed แปลว่าอะไร
+
+<Figure src="w13-raft-log" caption="server 3 ตัวเก็บยอดเงินบัญชีเดียว ทุก log เริ่มด้วย +100 majority = 2 จาก 3" width={720} />
+
+1. S1 (leader) ต่อ −30 ลง log แล้วส่งให้ S2, S3
+2. S2 เก็บและตอบ → **2 จาก 3 = committed** · ยอดเงิน 70, client ได้ OK
+3. S1 crash **ก่อน** S3 จะได้ −30 (ข้อความล่าช้า) → −30 **หายไหม?**
+
+<Def title="Committed">
+
+**committed = เก็บอยู่บน majority แล้ว แม้บาง server จะยังไม่เคยได้รับเลย** · entry ที่ committed **ไม่มีวันหาย** (เพราะกฎการโหวตในหัวข้อถัดไป)
+
+</Def>
+
+## Raft (5): กฎการโหวตที่ทำให้ committed entry ไม่หาย
+
+<Def title="Voting rule">
+
+**ปฏิเสธ candidate ที่ log "ใหม่น้อยกว่า" ของตัวเอง**
+
+log ไหน **more up to date** = **entry สุดท้ายมี term สูงกว่า** · ถ้า term ของ entry สุดท้ายเท่ากัน → **log ที่ยาวกว่า**
+
+</Def>
+
+<Figure src="w13-raft-vote" caption="ต่อจากหัวข้อที่แล้ว (S1 ล่ม)" width={720} />
+
+1. **S3 timeout ก่อน:** เป็น candidate term 2 ขอเสียงจาก S2 → S2 **โหวต NO** เพราะ S3 ไม่มี −30 (log สั้นกว่า term สุดท้ายเท่ากัน) → S3 ได้ 1 จาก 3 **แพ้**
+2. **S2 timeout:** term 3 ขอเสียงจาก S3 → log ของ S2 ใหม่กว่า → S3 **โหวต YES** → S2 ได้ 2 จาก 3
+3. **S2 เป็น leader term 3** แล้ว**คัดลอก −30 ไปให้ S3**
+
+<Tip title="ประโยคที่ต้องจำ">
+
+**server ที่ขาด entry ที่ committed แล้ว จะรวบรวมเสียงข้างมากไม่ได้** เพราะ committed entry อยู่บน majority และ majority ของผู้โหวตต้องซ้อนกับ majority นั้นอย่างน้อยหนึ่งตัว ซึ่งตัวนั้นจะโหวต NO
+
+</Tip>
+
+<Example title="ข้อสอบตัวอย่าง ข้อ 6">
+
+Raft cluster มี 5 servers · log: S1 (leader) = [term 1, term 1], S2 = [term 1, term 1], S3 = [term 1, term 1], S4 = [term 1], S5 = [term 1] (entry ที่ index 2 ถูก commit แล้ว อยู่บน S1, S2, S3) จากนั้น S1 crash และ S4 timeout เป็นตัวแรก จึงเริ่ม election ใน term 2 ผลคือข้อใด
+
+- A. S4 แพ้ เพราะ S2 และ S3 ปฏิเสธ S4 จึงได้อย่างมาก 2 เสียง (ตนเองและ S5) ไม่ถึง majority
+- B. S4 ได้เป็น leader แล้วคัดลอก entry ที่ index 2 มาจาก S2 ก่อนรับคำสั่งใหม่จาก client
+- C. S4 ได้เป็น leader เพราะ timeout ก่อน แล้ว entry ที่ index 2 จะถูกลบออกจาก S2 และ S3
+- D. S4 ได้เสียงจาก S2, S3 และ S5 เพราะแต่ละ server โหวตให้ผู้ที่ขอเป็นคนแรกใน term นั้น
+
+<Solution label="ดูเฉลย">
+
+S4 มี log [1] · S2, S3 มี [1, 1] → term สุดท้ายเท่ากัน (1) แต่ S2, S3 ยาวกว่า → log ของ S4 ใหม่น้อยกว่า → **S2, S3 โหวต NO** · S5 มี [1] เท่ากัน → โหวต YES · S4 ได้ 2 เสียง (ตัวเอง + S5) จาก 5 ต้องการ 3 → **แพ้ ตอบ A**
+
+ตัวลวง: B ผิดเพราะ Raft leader **ไม่ดึง** entry จาก follower (ข้อมูลไหลจาก leader ไป follower เท่านั้น) · C ผิดเพราะ timeout ก่อนไม่ได้ทำให้ชนะ และ committed entry ห้ามหาย · D ผิดเพราะ "โหวตให้คนแรกที่ขอ" ต้องผ่านกฎ log ใหม่พอก่อน
+
+</Solution>
+
+</Example>
+
+<RaftSim />
+
+## Raft (6): leader ที่ถูกตัดขาด (isolated leader)
+
+<Figure src="w13-isolated" caption="S1 (leader term 3) ถูกตัดขาดอยู่กับ S2 · S3–S5 เลือก S3 เป็น leader term 4" width={560} />
+
+- 5 server · leader S1 (term 3) ถูกตัดขาดอยู่กับ S2 · S3–S5 เลือก S3 เป็น leader ของ term 4
+- S1 ยังรับ write ได้ แต่ **มีแค่ S2 เก็บ: 2 จาก 5 → ไม่มีวัน commit**
+- พอ network กลับมา S1 เห็น term 4 > 3 → **ลงจากตำแหน่ง** และ entry ที่ยังไม่ commit ของมัน**ถูกแทนที่**ด้วยของ leader ใหม่
+- ฝั่งซ้าย 2 จาก 5 commit ไม่ได้ · ฝั่งขวา 3 จาก 5 = majority
+
+<Tip>
+
+**leader ที่ถูกตัดขาดไปไม่ถึง majority ได้ จึง commit อะไรไม่ได้เลย** → client ที่เขียนผ่าน S1 จะไม่ได้รับ OK (ไม่เกิด split brain ที่ข้อมูลเสียหาย ต่างจาก Bully ในบทที่ 2) ลองในตัวจำลองด้านบน preset "isolated leader"
+
+</Tip>
+
+## Zab: consensus ของ ZooKeeper
+
+- ทุก write ของ znode ได้ **zxid = (epoch, counter)** และต้องได้ **ACK จาก majority**
+- เลือก leader ใหม่: **zxid สูงสุดชนะ** (ข้อมูลใหม่ที่สุด เหมือนกฎ log up-to-date ของ Raft และ tx ในบทที่ 3)
+
+<Figure src="w13-zab" caption="lock ของ client A อยู่รอดแม้ leader crash" width={720} />
+
+1. client A (ต่อกับ Z2) สั่ง `create /lock` ได้ zxid (1, 5) · Z1 (leader epoch 1) กับ Z2 เก็บ → majority → **committed: A ได้ lock** · Z3 ยังไม่ได้รับ (ข้อความล่าช้า)
+2. **Z1 crash** → เลือกตั้งใหม่: Z2 มี zxid สูงสุด (1, 5) · Z3 มีล่าสุดแค่ (1, 4) จึง**โหวตให้ Z2**
+3. Z2 **ซิงก์ Z3 ให้มี /lock (1, 5)** แล้วเป็น leader epoch 2 · client B สั่ง `create /lock` → **ล้มเหลว** เพราะ /lock มีอยู่แล้ว
+
+**leader ใหม่มีทุก write ที่ committed แล้ว → lock อยู่รอดแม้ leader crash**
+
+<Compare>
+
+<CompareItem title="Raft">
+
+- term · RequestVote / AppendEntries
+- โหวตให้เฉพาะ candidate ที่ log up-to-date อย่างน้อยเท่าตัวเอง
+- เขียนทับ log ของ follower ให้ตรงกับ leader
+
+</CompareItem>
+
+<CompareItem title="Zab (ZooKeeper)">
+
+- epoch · zxid = (epoch, counter)
+- zxid สูงสุดเป็น leader
+- leader ใหม่ซิงก์ follower ก่อนเริ่มรับงาน
+
+</CompareItem>
+
+</Compare>
+
+## สรุปท้ายบท
+
+| เรื่อง | ต้องจำ |
+|---|---|
+| Consensus | propose แล้วตกลงค่าเดียว · Agreement, Validity, Termination · ยากเพราะแยก crash กับช้าไม่ออก |
+| Majority | $\lfloor n/2 \rfloor + 1$ · 2f + 1 ทน f · สอง majority ซ้อนกันเสมอ → การตัดสินใจอยู่รอด |
+| Epoch / term | leader ใหม่ term สูงกว่า · node ไม่ยอมรับข้อเสนอจาก epoch เก่า · leader เก่าถูกโหวตแพ้ |
+| Raft roles | follower → candidate (timeout) → leader (majority) · เห็น term สูงกว่า → follower |
+| Raft election | term + 1, โหวตตัวเอง, RequestVote · 1 เสียงต่อ term · timeout สุ่ม 150–300 ms |
+| Raft log | entry ⟨command, term, index⟩ · committed เมื่อ majority เก็บ (นับ leader) · consistency check ด้วย index+term ก่อนหน้า |
+| Voting rule | ปฏิเสธ candidate ที่ log ใหม่น้อยกว่า (term สุดท้ายสูงกว่า, เท่ากันดูความยาว) → คนที่ขาด committed entry ชนะไม่ได้ |
+| Isolated leader | ไปไม่ถึง majority → commit ไม่ได้ · กลับมาเห็น term สูงกว่า → ลงตำแหน่ง entry ไม่ commit ถูกแทน |
+| Zab | zxid = (epoch, counter) · majority ACK · zxid สูงสุดเป็น leader · ซิงก์ก่อนนำ |
+
+<Tip title="บทต่อไป">
+
+บทสุดท้ายเป็นสรุปการบ้าน HW1 (lock บน ZooKeeper ด้วย Docker) ซึ่งข้อสอบปลายภาคอาจถามถึง: lost update, herd effect ของ Lock v1, Lock v2 และผลของ session timeout
+
+</Tip>
+
+## โจทย์ท้ายบท (แนวข้อสอบ)
+
+<QuizSet id="6" standalone />

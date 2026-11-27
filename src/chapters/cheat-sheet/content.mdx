@@ -1,0 +1,112 @@
+หน้าสรุปย่อทุกบทสำหรับทวนก่อนเข้าห้องสอบ (ข้อสอบ 30 ข้อ 1 ชั่วโมง เฉลี่ย 2 นาทีต่อข้อ) เน้นสูตร ตัวเลข กฎ "ใครชนะ" และกับดักที่ตัวเลือกชอบหลอก กดปุ่ม **สูตร / ตาราง** มุมขวาล่างเพื่อเปิดเครื่องคิดเลข NTP และ quorum ได้ทุกหน้า
+
+## ตัวเลขและสูตรที่ต้องคำนวณได้
+
+| เรื่อง | สูตร / ค่า | หมายเหตุ |
+|---|---|---|
+| NTP offset | $((T_2 - T_1) + (T_3 - T_4))/2$ | T1, T4 = นาฬิกาเรา · T2, T3 = reference |
+| NTP delay | $((T_4 - T_1) - (T_3 - T_2))/2$ | เลือกรอบที่ delay น้อยสุด |
+| แปลผล offset | > 0 เดินหน้า · \< 0 ค่อยๆ ชะลอ | ห้ามถอยหลัง |
+| Drift สะสม | error = ρ × เวลา | 200 µs/s → 17.28 s/วัน · ซิงก์ทุก 30 s → ≤ 6 ms |
+| Lamport รับ | $L = \max(L, t) + 1$ | ส่ง: +1 แล้วแนบ t = L |
+| Vector รับ | max ทีละช่อง แล้ว +1 ช่องตัวเอง | ≤ ทุกช่อง (และไม่เท่า) = happened-before |
+| Centralized ME | 3 ข้อความ · delay 2 | FIFO ไม่ใช่ HB |
+| Lamport ME | 3(N−1) · delay 2(N−1) | ต้อง FIFO lossless |
+| Ricart–Agrawala | 2(N−1) · delay 2(N−1) / 2 ถ้าขนาน | ต้อง OK ครบ N−1 |
+| Token ring | 1 … ∞ · delay 0 … N−1 | |
+| Bully | ดีสุด N−2 · แย่สุด O(N²) | |
+| Ring election | ≈ 2N | |
+| Quorum | $w + r > n$ · $r_{min} = n - w + 1$ · ซ้อน ≥ $w + r - n$ | write ทนล่ม n − w · read ทน n − r |
+| Majority | $\lfloor n/2 \rfloor + 1$ · ทน $f = \lfloor (n-1)/2 \rfloor$ | 3 ทน 1 · 5 ทน 2 · n คู่ไม่ช่วย |
+
+## กฎ "ใครชนะ / ใครได้ก่อน"
+
+| สถานการณ์ | กฎ |
+|---|---|
+| Total order ของ Lamport | (timestamp, process ID) น้อยกว่ามาก่อน |
+| Lamport ME / Ricart–Agrawala | (timestamp, ID) น้อยกว่าได้เข้าก่อน |
+| Bully / Ring election | **ID สูงสุดที่ยัง up** |
+| ZooKeeper lock / leader recipe | **sequence number น้อยสุด** |
+| ZooKeeper ensemble election | **zxid (tx) สูงสุด** · เสมอ → id สูงสุด · ต้องได้ majority |
+| Raft election | ได้ majority · ผู้โหวตปฏิเสธถ้า log candidate ใหม่น้อยกว่า (term สุดท้ายสูงกว่าชนะ · เท่ากันดูความยาว) · 1 เสียงต่อ term |
+| Zab election | zxid = (epoch, counter) สูงสุด |
+| Dynamo version | ≥ ทุกช่องใหม่กว่า · ไขว้กัน = conflict → client รวม |
+| Cassandra | wall-clock timestamp ใหม่สุด (LWW) แม้จริงๆ จะเกิดก่อน |
+| ZooKeeper set พร้อมกัน | ตัวที่ leader ประมวลผลก่อนและ version ตรงสำเร็จ ที่เหลือ BadVersion |
+
+## เมื่อมีเครื่อง crash จะเกิดอะไร
+
+| ระบบ / อัลกอริทึม | ผลเมื่อ crash |
+|---|---|
+| Centralized ME | coordinator ตาย → ทุกตัวหยุด (ความเงียบกำกวม) |
+| Lamport ME, Ricart–Agrawala | ตัวไหนตายก็ทุกตัวหยุด → อ่อนไหวกว่า centralized → ทางปฏิบัติใช้ centralized |
+| Token ring | token หายตรวจยาก · ต้องข้ามตัวที่ตาย |
+| Bully | coordinator ช้า (ไม่ตาย) → split brain |
+| ZooKeeper client ถือ lock (ephemeral) | ปล่อยเมื่อ session timeout หมด (HW: ~3.5 s ที่ timeout 4 s) |
+| ZooKeeper client ถือ lock (persistent) | ไม่ถูกปล่อย → deadlock |
+| ZooKeeper ensemble | ทำงานต่อได้ถ้ายังเหลือ majority |
+| Dynamo home replica ล่ม | sloppy quorum → stand-in เก็บพร้อม hint → hinted handoff · ระหว่างนั้นอ่านได้ค่าเก่า |
+| Raft leader ล่ม | follower timeout → election · committed entry ไม่หาย |
+| Raft leader ถูกตัดขาด | commit ไม่ได้ · กลับมาเห็น term สูงกว่า → ลง · entry ไม่ commit ถูกแทน |
+
+## Consistency: เช็กทีละขั้น
+
+1. **Linearizable?** เรียงทุก op เป็นลำดับเดียวที่ (a) เคารพเวลาจริง (จบก่อนเริ่ม ต้องมาก่อน) (b) read ได้ค่าล่าสุด · กับดัก: read ที่**เริ่มหลัง**อีก read ได้ค่าใหม่แล้ว ต้องได้ค่าใหม่
+2. **Sequential?** หาลำดับเดียวที่ทุก process เห็นตรงกันและรักษา program order (ไม่สนเวลาจริง) · กับดัก: สอง process เห็น concurrent writes คนละลำดับ → ไม่ sequential
+3. **Causal?** หาเส้น causal: process อ่านค่า a แล้วค่อยเขียน b → a → b ทุกคนต้องเห็น a ก่อน b · กับดัก: เห็นผล (b) แต่ยังเห็นเหตุเป็นค่าเก่า (0) = ละเมิด
+4. **Eventual?** แทบทุกอย่างผ่าน (ไม่มีสัญญาเรื่องลำดับ)
+
+| Client-centric | สัญญา | อาการเมื่อละเมิด |
+|---|---|---|
+| Monotonic-read | อ่านแล้วครั้งต่อไปไม่เก่ากว่า | refresh แล้วข้อมูลถอยหลัง |
+| Monotonic-write | write ของตัวเองลงทุกสำเนาตามลำดับ | write ใหม่ถูก write เก่าทับ |
+| Read-your-writes | เห็นสิ่งที่ตัวเองเขียน | เปลี่ยนรูปแล้วยังเห็นรูปเก่า |
+| Writes-follow-reads | write ทำบน version ที่อ่านแล้วหรือใหม่กว่า | reply โผล่ก่อนโพสต์ต้นเรื่อง |
+
+**ZooKeeper** = sequential consistency: write linearizable (ผ่าน leader) · read อาจ stale → `sync()` ก่อน · monotonic reads
+
+## ZooKeeper recipes แบบย่อ
+
+| recipe | znode | ขั้นตอนสำคัญ |
+|---|---|---|
+| Lock v1 | ephemeral `/lock` | create · ไม่ได้ → `exists(watch)` รอ · ปัญหา herd effect |
+| Lock v2 | ephemeral + sequential `/lock/lock-` | เลขน้อยสุดได้ lock · watch เฉพาะตัวก่อนหน้า · notify → list ใหม่ |
+| Leader election | ephemeral + sequential `/election/n-` | เหมือน Lock v2 · เลขน้อยสุด = leader |
+| Config | persistent | อ่าน + watch · แก้พร้อมกันใช้ version check |
+| Service discovery | ephemeral ใต้ `/services/...` | list children + watch · crash แล้วหายเอง |
+| Queue | persistent + sequential | |
+
+## Consensus แบบย่อ
+
+- **Agreement / Validity / Termination** · ยากเพราะ crash กับช้าแยกไม่ออก → timeout
+- **majority ซ้อนกันเสมอ** → การตัดสินใจอยู่รอดแม้คนตัดสินตาย
+- **epoch / term** สูงกว่าชนะ · node ไม่รับข้อเสนอจาก epoch เก่า
+- **Raft:** follower → (timeout) candidate: term+1, โหวตตัวเอง, RequestVote → (majority) leader · timeout สุ่ม 150–300 ms · entry ⟨command, term, index⟩ committed เมื่อ majority เก็บ · consistency check ด้วย index+term ก่อนหน้า แล้วเขียนทับ follower
+- **Zab:** zxid = (epoch, counter) · write ต้อง majority ACK · zxid สูงสุดเป็น leader แล้วซิงก์คนอื่นก่อน
+
+## กับดักที่ตัวเลือกชอบหลอก
+
+<Warn title="อย่าตกหลุม">
+
+- "offset ติดลบให้ตั้งนาฬิกาถอยหลังทันที" → ผิด ต้องค่อยๆ ชะลอ
+- "L(a) \< L(b) แปลว่า a → b" → ผิด (กลับกันไม่จริง) · ต้องใช้ vector clock ถึงจะบอก concurrent ได้
+- "centralized ไม่มี single point of failure" → ผิด มี แต่จุดเดียว ส่วนแบบกระจายมี N จุด
+- "Ricart–Agrawala ต้องการแค่ majority" → ผิด ต้อง OK **ครบทุกตัว**
+- "Bully: คนที่เห็นก่อนชนะ" → ผิด ID สูงสุดที่ยังอยู่ชนะ
+- "ZooKeeper ให้ client block รอได้" → ผิด ทุก operation non-blocking ใช้ watch แทน
+- "watch แจ้งทุกครั้งที่เปลี่ยน" → ผิด one-shot ต้องตั้งใหม่
+- "ได้ notification ใน Lock v2 = ได้ lock" → ผิด ต้อง list children ใหม่
+- "w + r > n ทำให้ linearizable" → ผิด แค่ทำให้ stale read เกิดยาก
+- "ZooKeeper เป็น linearizable ทั้งระบบ" → ผิด read อาจ stale (sequential)
+- "Raft: timeout ก่อนชนะ / โหวตให้คนแรกที่ขอเสมอ" → ผิด ต้องผ่านกฎ log up-to-date และได้ majority
+- "Raft leader ใหม่คัดลอก entry จาก follower" → ผิด ข้อมูลไหลจาก leader ไป follower เท่านั้น
+- "Cassandra เก็บทุก version ที่ conflict" → ผิด นั่นคือ Dynamo · Cassandra ใช้ LWW
+- "quorum ทำ compare-and-set ได้" → ผิด ต้องใช้ consensus
+
+</Warn>
+
+<Tip title="ทวนต่อ">
+
+ทำโจทย์ทั้ง 70 ข้อในหน้า **Practice Quiz** แล้วใช้ตัวกรอง **ข้อที่ผิด** ทบทวนเฉพาะจุดที่ยังพลาด
+
+</Tip>

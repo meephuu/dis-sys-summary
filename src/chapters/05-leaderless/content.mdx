@@ -1,0 +1,240 @@
+บทนี้เป็น case study ของ data store แบบ **ไม่มี leader (leaderless)** อย่าง **Amazon Dynamo** และ **Apache Cassandra** ซึ่งตั้งใจเลือก **availability** มากกว่า consistency แข็งแรง เนื้อหาตอบ 3 คำถามที่ระบบ leaderless ต้องเจอ: (1) ต้องได้คำตอบกี่ตัวถึงจะถือว่าอ่าน/เขียนสำเร็จ (**quorum**) (2) ถ้า replica ที่ควรเก็บล่ม ทำยังไง (**sloppy quorum, hinted handoff**) (3) ถ้าเขียนพร้อมกันจนข้อมูลขัดกัน ทำยังไง (**vector clock vs last write wins**) พร้อมทฤษฎี **CAP**
+
+## Recap: leaderless replication
+
+<Figure src="w12-quorum-write" caption="quorum write, quorum read และ read repair หลัง node ล่ม (Kleppmann Fig 5-10)" width={560} />
+
+1. client ส่ง write ไปหา replica ทั้ง 3 ตัว
+2. 2 ตัวตอบรับ ตัวที่ 3 offline อยู่
+3. ถ้ากำหนดว่า 2 คำตอบพอ (**w = 2**) → write สำเร็จ
+4. read ครั้งถัดไปอาจได้ version ต่างกันจาก replica ต่างตัว → ค่อยแก้ทีหลัง (เลือก version ใหม่สุด แล้วเขียนกลับไปที่ตัวเก่า = **read repair**)
+
+- **replica ตัวไหนก็รับ write จาก client ได้** (ไม่มี leader คอยเรียงลำดับ)
+- ส่ง request อ่าน/เขียนไปหา**ทุก replica พร้อมกัน** แล้วรอคำตอบให้ได้ตามจำนวนที่ตั้งไว้
+- ตัวอย่าง: **Amazon Dynamo, Apache Cassandra**
+
+## Read และ write quorum
+
+<Def title="Quorum">
+
+มี **n** replica · write ทุกครั้งต้องได้รับการยืนยันจาก **w** node · read ทุกครั้งต้องถาม **r** node เป็นอย่างน้อย
+
+ถ้า $w + r > n$ → **read quorum ทุกชุดจะซ้อน (intersect) กับ write quorum ที่สำเร็จทุกชุด** อย่างน้อยหนึ่งตัว → read จะเจอ replica ที่มีค่าล่าสุดอย่างน้อยหนึ่งตัว
+
+</Def>
+
+<Figure src="w12-quorum" caption="n = 5, w = 3, r = 3 → w + r = 6 > 5 จึงซ้อนกันอย่างน้อย 1 ตัว (Kleppmann Fig 5-11)" width={560} />
+
+<Tip title="สูตรที่ใช้คำนวณ">
+
+- จำนวนตัวที่ซ้อนกันอย่างน้อย $= w + r - n$
+- ให้ $w$ มาแล้วหา **r ที่น้อยที่สุด**ที่ทำให้ซ้อนทุกกรณี: $r_{min} = n - w + 1$
+- write ยังสำเร็จได้ถ้า replica ล่มไม่เกิน $n - w$ ตัว · read ยังสำเร็จได้ถ้าล่มไม่เกิน $n - r$ ตัว
+- ค่าที่นิยม: n เป็นเลขคี่ (3 หรือ 5) และ $w = r = \lceil (n+1)/2 \rceil$
+
+</Tip>
+
+<Example title="ข้อสอบตัวอย่าง ข้อ 5">
+
+ระบบ leaderless data store เก็บ key หนึ่งไว้ใน replica n = 6 ตัว ทั้ง read และ write quorum เลือกจาก 6 ตัวนี้ และกำหนด w = 4 ค่า r ที่น้อยที่สุดที่ทำให้ read quorum ทุกชุดซ้อนทับกับ write quorum ที่สำเร็จทุกชุดคือเท่าใด
+
+- A. 2
+- B. 3
+- C. 4
+- D. 5
+
+<Solution label="ดูเฉลย">
+
+ต้องการ $w + r > n \Rightarrow 4 + r > 6 \Rightarrow r > 2$ → **r = 3** (= n − w + 1) **ตอบ B** · ถ้า r = 2 อาจไปอ่านโดน 2 ตัวที่ write ไม่ได้แตะเลย (6 − 4 = 2 ตัว)
+
+</Solution>
+
+</Example>
+
+<QuorumViz />
+
+<Warn title="quorum ซ้อนกัน ≠ linearizable">
+
+การซ้อนกันช่วยให้ reader เจอข้อมูลล่าสุด**แต่ไม่ได้รับประกัน linearizability** ด้วยตัวมันเอง (ดูหัวข้อถัดไป)
+
+</Warn>
+
+## สามปัญหาของ leaderless replication
+
+เมื่อไม่มี leader replica ต่างคนต่างรับ write เอง จึงมี 3 ความท้าทาย
+
+1. **Quorums:** ต้องได้คำตอบกี่ตัวถึงจะถือว่า read/write สำเร็จ?
+2. **Failures:** ถ้า home replica (replica ที่ควรเก็บ key นั้น) ติดต่อไม่ได้ล่ะ?
+3. **Conflicts:** ถ้า client อัปเดตข้อมูลเดียวกันพร้อมกันล่ะ?
+
+ระบบต่างกัน (Dynamo, Cassandra) แก้ปัญหาเหล่านี้ต่างกัน
+
+## ทำไม quorum ซ้อนกันยังไม่พอ
+
+<Figure src="w12-nonlinear" caption="การทำงานที่ไม่ linearizable แม้ใช้ strict quorum (Kleppmann Fig 9-6)" width={520} />
+
+<Example title="read ระหว่างที่ write ยังไม่เสร็จ (n = 3, w = 3, r = 2)">
+
+writer กำลังเขียน x = 1 · replica R1 ได้รับก่อน · R2, R3 ยังไม่ได้รับ · reader A กับ B อ่านตามลำดับ จะเกิดอะไรขึ้น?
+
+<Solution>
+
+- client A อ่าน R1 กับ R2 → เห็น x = 1 (จาก R1) → คืนค่า **1** แล้วจบ
+- client B **เริ่มหลังจาก A จบแล้ว** อ่าน R2 กับ R3 ซึ่งยังเก่า → ได้ x = **0**
+- B เริ่มหลัง A จบแต่ได้ค่าเก่ากว่า → **ผิด recency ของ linearizability** (ทั้งที่ w + r = 5 > 3)
+
+สรุป: **quorum overlap อย่างเดียวไม่พอสำหรับ linearizability** quorum ทำให้การอ่านค่าเก่า "เกิดยาก" แต่ "ไม่ใช่เป็นไปไม่ได้"
+
+</Solution>
+
+</Example>
+
+## The CAP theorem
+
+<Def title="CAP theorem">
+
+ระบบข้อมูลแบบกระจาย**ต้องเลือกระหว่าง Consistency กับ Availability เมื่อเกิด network Partition**
+
+- **C (Consistency):** operation ทำตัวเหมือนมีสำเนาเดียวที่ทันสมัย (= **linearizability**)
+- **A (Availability):** ทุก request ที่ไปถึง node ที่ไม่ได้ล่ม **ได้คำตอบที่ไม่ใช่ error** ในที่สุด
+- **P (Partition):** ข้อความระหว่างกลุ่มของ node สูญหายหรือล่าช้าไม่มีกำหนด
+
+</Def>
+
+<Figure src="w12-cap" caption="network ระหว่าง datacenter ขาด: แต่ละฝั่งจะรับ request ต่อ (A) หรือหยุดรอ (C)? (Kleppmann Fig 9-7)" width={560} />
+
+<Compare>
+
+<CompareItem title="รักษา linearizability (CP)">
+
+replica ที่ถูกตัดขาดต้อง**หยุดรับ request** (รอ หรือตอบ error) → **เสีย availability**
+
+</CompareItem>
+
+<CompareItem title="รักษา availability (AP)">
+
+replica แต่ละฝั่ง**รับ request ต่อไปเอง** → ข้อมูลสองฝั่งต่างกันได้ → **เสีย linearizability**
+
+</CompareItem>
+
+</Compare>
+
+<Warn>
+
+partition เกิดขึ้นแน่ๆ ในระบบจริง (เลือกไม่ได้) จึงต้องเลือกระหว่าง C กับ A **เฉพาะตอนที่มี partition** ตอนปกติได้ทั้งคู่ได้
+
+</Warn>
+
+## Dynamo: ทำให้ตะกร้าสินค้าเขียนได้เสมอ
+
+- **Amazon Dynamo** เป็น key-value store ที่ออกแบบมาเพื่อ **high write availability**
+- **เป้าหมาย:** รับ write ได้แม้ node และ network มีปัญหา → **แก้ conflict ทีหลังตอนอ่าน**
+- **use case:** ตะกร้าสินค้าของ Amazon (กด "add to cart" แล้วล้มเหลว = เสียยอดขาย)
+
+**CAP choice: เลือก availability ตอน partition (AP)**
+
+- ตอน partition: write ผ่าน node ใดก็ได้ที่ติดต่อได้ (**sloppy quorum**)
+- replica อาจไม่ตรงกันชั่วขณะ → เสีย linearizability
+- สุดท้าย replica ลู่เข้าหากัน: **eventual consistency** (บทที่ 4)
+
+## Dynamo: จัดการเมื่อ replica ล่ม
+
+- แบ่งข้อมูลด้วย **consistent hashing ring** (แบบดัดแปลง): key ถูก hash ลงบนวง
+- แต่ละ key มี **N home replica** = node N ตัวถัดไปตามเข็มนาฬิกาจาก key
+
+<Figure src="w12-ring" caption="key K ตกระหว่าง A กับ B → node B, C, D เก็บ key ในช่วง (A, B] รวม K (N = 3)" width={360} />
+
+**ถ้า home replica ติดต่อไม่ได้?**
+
+- **Sloppy quorum:** node สำรองที่ติดต่อได้ (ถัดไปบนวง) **เก็บ write ไว้แทนชั่วคราว**
+- **Hinted handoff:** เมื่อ home replica กลับมา node สำรองจะ**ส่ง write คืนให้** (เก็บ "hint" ไว้ว่าเป็นของใคร)
+- **Trade-off:** ก่อน handoff เสร็จ **read อาจได้ค่าเก่า (stale)**
+
+<DynamoRing />
+
+## Dynamo: แก้ conflict ของ update พร้อมกัน
+
+**ปัญหา:** client อัปเดตข้อมูลเดียวกันพร้อมกันบนต่าง replica เช่น มือถือกับ laptop เพิ่มของลงตะกร้าเดียวกัน
+
+**วิธีของ Dynamo: vector clock** จับความสัมพันธ์เชิง causal ระหว่าง version ต่างๆ ของ object เดียวกัน
+
+- vector clock = **list ของคู่ (node, counter)** · ทุก version ของทุก object มี vector clock ของมันเอง
+- version ไหน ≥ อีก version ทุกช่อง → ใหม่กว่า ทิ้งตัวเก่าได้ · ถ้าต่างคนต่างมากกว่ากันคนละช่อง → **conflict**
+
+<Figure src="w12-versions" caption="วิวัฒนาการของ version ของ object หนึ่ง (Dynamo paper, Figure 3)" width={330} />
+
+<Example title="ตัวอย่างในสไลด์">
+
+version D2([Sx,2]) = \{milk\} · client หนึ่งเขียนผ่าน Sy เพิ่ม eggs · อีก client เขียนผ่าน Sz เพิ่ม ham ได้ version อะไรบ้าง และแก้อย่างไร?
+
+<Solution>
+
+- ผ่าน Sy: **D3([Sx,2], [Sy,1]) = \{milk, eggs\}**
+- ผ่าน Sz: **D4([Sx,2], [Sz,1]) = \{milk, ham\}**
+- D3 มี Sy มากกว่า D4 · D4 มี Sz มากกว่า D3 → ไม่มีตัวไหน ≥ อีกตัวทุกช่อง → **conflict**
+- **แก้:** read ครั้งถัดไปได้ทั้งสอง version (siblings) → client รวมเป็น union แล้วเขียนกลับ (ผ่าน Sx) → **D5([Sx,3], [Sy,1], [Sz,1]) = \{milk, eggs, ham\}**
+
+</Solution>
+
+</Example>
+
+<VersionClocks />
+
+## Cassandra: แก้ conflict แบบง่ายกว่า
+
+- **Cassandra** เป็น store แบบ Dynamo ที่ open-source เริ่มที่ Facebook ตอนนี้อยู่กับ Apache
+- **เหมือน Dynamo:** leaderless, hash ring, N replica ต่อ key
+- **Consistency level:** แต่ละ query เลือกได้ว่าจะรอ **ONE**, **QUORUM** (majority) หรือ **ALL** replica
+- **Conflict resolution: last write wins (LWW) ไม่มี vector clock**
+  - write แต่ละครั้งติด **timestamp จากนาฬิกาจริง (wall-clock)** · สอง write ไปที่ข้อมูลเดียวกันอาจรายงานว่าสำเร็จทั้งคู่ แต่เก็บไว้**เฉพาะตัวที่ "ใหม่" กว่า**
+  - **นาฬิกาอาจเพี้ยน (skew) → write ที่เกิดทีหลังจริงอาจแพ้ได้** (ตัวอย่าง x = 1 vs x = 2 ในบทที่ 1)
+
+<Figure src="w8-lww" caption="LWW ทำให้ write ของ client B ที่เกิดทีหลังหายไป เพราะ Node 3 นาฬิกาช้ากว่า" width={520} />
+
+<Compare>
+
+<CompareItem title="Dynamo: vector clock">
+
+- ตรวจ conflict ได้จริง เก็บทุก version ที่ concurrent ไว้ (siblings)
+- client ต้องรวมค่าเอง
+- ไม่มี write หายแบบเงียบๆ
+
+</CompareItem>
+
+<CompareItem title="Cassandra: LWW">
+
+- ง่าย ไม่ต้องให้ client รวมค่า
+- **write ที่ concurrent หายไปเงียบๆ** (แพ้ตาม timestamp)
+- clock skew ทำให้ write ทีหลังแพ้ได้
+
+</CompareItem>
+
+</Compare>
+
+<Warn title="ทั้ง Dynamo และ Cassandra ทำ compare-and-set ไม่ได้ด้วย quorum อย่างเดียว">
+
+การทำ operation แบบมีเงื่อนไข (เช่น สร้าง username ถ้ายังไม่มีคนใช้, compare-and-set) ต้องการ **consensus** (บทที่ 6) ไม่ใช่แค่ quorum
+
+</Warn>
+
+## สรุปท้ายบท
+
+| เรื่อง | ต้องจำ |
+|---|---|
+| Leaderless | replica ไหนก็รับ write · ส่งหาทุกตัวพร้อมกัน รอคำตอบตาม quorum · read repair |
+| Quorum | $w + r > n$ → ซ้อนกันเสมอ · $r_{min} = n - w + 1$ · ไม่รับประกัน linearizability |
+| CAP | ตอน partition ต้องเลือก C (linearizable, หยุดรับ) หรือ A (รับต่อ, ข้อมูลต่างกัน) |
+| Dynamo | AP · high write availability · sloppy quorum + hinted handoff · vector clock หา conflict · client รวมค่า |
+| Sloppy quorum | node สำรองเก็บแทน · hinted handoff คืนเมื่อ home กลับมา · ระหว่างนั้นอาจอ่านได้ค่าเก่า |
+| Cassandra | leaderless เหมือน Dynamo · consistency level ONE / QUORUM / ALL · LWW ด้วย wall-clock · clock skew ทำ write หาย |
+| Compare-and-set | quorum ทำไม่ได้ ต้องใช้ consensus |
+
+<Tip title="บทต่อไป">
+
+ถ้าต้องการให้ทุก node **ตกลงกันได้จริง** (เช่น ใครถือ lock, ลำดับ write ที่ทุกคนเห็นตรงกัน) แม้มีเครื่องพัง ต้องใช้ **consensus** บทที่ 6 อธิบาย Raft และ Zab ที่อยู่เบื้องหลัง ZooKeeper และ etcd
+
+</Tip>
+
+## โจทย์ท้ายบท (แนวข้อสอบ)
+
+<QuizSet id="5" standalone />
