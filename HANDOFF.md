@@ -27,7 +27,8 @@
 - [x] `floatingPanel` = `src/components/panel/dsTabs.tsx` (สูตรหลัก, คำนวณ NTP, คำนวณ quorum, ตาราง consistency)
 - [x] ลบบทตัวอย่าง `00-getting-started`, `01-widgets` (widget สถิติของ template ยังอยู่ในโค้ดแต่ไม่ได้ใช้)
 - [x] กรอก `CLAUDE.md`
-- [ ] GitHub repo + Pages (เจ้าของเลือกเก็บในเครื่องก่อน)
+- [x] GitHub repo: https://github.com/meephuu/dis-sys-summary
+- [ ] GitHub Pages: Settings → Pages → Source: GitHub Actions
 
 ## บันทึกงานล่าสุด (2026-11-27)
 

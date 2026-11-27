@@ -4,8 +4,8 @@
 สร้างจาก template `exam-summary-template` · คุยกับเจ้าของเป็น**ภาษาไทย**เสมอ · สถานะงานล่าสุดอยู่ใน `HANDOFF.md` (อ่านคู่กัน)
 
 - โฟลเดอร์ในเครื่อง: `D:\Work-Uni\year3\DIS-SYS\summary-web`
-- GitHub: ยังไม่ได้สร้าง repo (เจ้าของเลือกเก็บในเครื่องอย่างเดียว) · git ในเครื่องมี commit แล้ว
-- Deploy (ถ้าสร้าง repo ภายหลัง): GitHub Actions (`.github/workflows/deploy.yml`) build แล้วขึ้น GitHub Pages ทุกครั้งที่ push `main`
+- GitHub: https://github.com/meephuu/dis-sys-summary (public) · เว็บ: https://meephuu.github.io/dis-sys-summary/ (ต้องตั้ง Pages → Source: GitHub Actions)
+- Deploy: GitHub Actions (`.github/workflows/deploy.yml`) build แล้วขึ้น GitHub Pages ทุกครั้งที่ push `main`
 - ดูผลแบบ offline: เปิด `dist/index.html` (สร้างด้วย `npm run build`)
 
 ## เอกสารต้นฉบับ
@@ -101,5 +101,5 @@ scripts เรียก `node node_modules/vite/bin/vite.js` ตรงๆ เพ
 - ท้ายทุกบทเป็น MCQ ไม่เกิน 10 ข้อแนวข้อสอบตัวอย่าง + มี Cheat Sheet + หน้ารวมโจทย์ (Q)
 - เลขบท = เลข Lecture (8–13) · Assignment แยกเป็นหน้า A
 - กล่อง `<Tip>` สีฟ้า
-- เก็บในเครื่องอย่างเดียว ยังไม่ push / deploy
+- สีหลักของแอป (เมนู, Cheat Sheet, Quiz, favicon) เป็นสีม่วง `#a66bff`
 - ไอเดียที่พักไว้: ไฮไลท์ข้อความด้วยคลิกขวา (localStorage; sync ข้ามเครื่องต้องมี backend)

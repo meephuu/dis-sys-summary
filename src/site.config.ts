@@ -54,7 +54,7 @@ export const PALETTE = {
 } as const
 
 export const theme: ThemeConfig = {
-  accent: { light: '#d4004a', dark: PALETTE.fuchsia },
+  accent: { light: '#7a3fc4', dark: '#a66bff' }, // main app colour: purple (menu, cheat sheet, quiz, favicon)
   base: 'neutral',
   mode: 'dark',
   overrides: {
