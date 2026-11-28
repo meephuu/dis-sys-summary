@@ -23,14 +23,32 @@
   margin: 30px 0 6px;
   color: color-mix(in srgb, var(--text) 82%, var(--accent));
 }
-.prose strong {
-  color: color-mix(in srgb, var(--text) 70%, var(--accent));
-}
+/* highlighter-pen look: a slightly skewed marker stroke over the lower ~2/3 of the line,
+   repeated on every wrapped line (box-decoration-break) */
+.prose strong,
 .prose mark {
-  background: color-mix(in srgb, var(--accent) 26%, transparent);
-  color: inherit;
-  padding: 0 3px;
-  border-radius: 4px;
+  color: var(--text);
+  background-image: linear-gradient(
+    102deg,
+    color-mix(in srgb, var(--accent) 38%, transparent) 0%,
+    color-mix(in srgb, var(--accent) 62%, transparent) 4%,
+    color-mix(in srgb, var(--accent) 52%, transparent) 96%,
+    color-mix(in srgb, var(--accent) 30%, transparent) 100%
+  );
+  background-repeat: no-repeat;
+  background-size: 100% 68%;
+  background-position: 0 72%;
+  padding: 0 0.18em;
+  margin: 0 -0.04em;
+  border-radius: 0.3em 0.15em 0.35em 0.2em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* table headers are already bold – no marker there */
+.prose th strong {
+  background: none;
+  padding: 0;
+  margin: 0;
 }
 /* <Figure>: pictures (e.g. white lecture slides) sit on a soft card */
 .prose figure {
