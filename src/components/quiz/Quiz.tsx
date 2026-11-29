@@ -47,8 +47,16 @@ function load(): Answers {
     return {}
   }
 }
-/** `visible` = questions picked by the filter when it was chosen, so a card doesn't vanish the moment you answer it */
-let state: { answers: Answers; filter: Filter; visible: Set<string> | null } = { answers: load(), filter: 'all', visible: null }
+/**
+ * `visible` = questions picked by the filter when it was chosen, so a card doesn't vanish the moment you answer it
+ * `revealed` = set ids whose answers are shown without answering (view only: not saved, doesn't count in the score)
+ */
+let state: { answers: Answers; filter: Filter; visible: Set<string> | null; revealed: Set<string> } = {
+  answers: load(),
+  filter: 'all',
+  visible: null,
+  revealed: new Set(),
+}
 const listeners = new Set<() => void>()
 function set(next: Partial<typeof state>) {
   state = { ...state, ...next }
@@ -92,6 +100,13 @@ function setFilter(filter: Filter) {
   set({ filter, visible })
 }
 
+function toggleReveal(setId: string) {
+  const revealed = new Set(state.revealed)
+  if (!revealed.delete(setId)) revealed.add(setId)
+  set({ revealed })
+}
+const revealAll = (on: boolean) => set({ revealed: on ? new Set(SETS.map((x) => x.id)) : new Set() })
+
 function clearSet(setId: string) {
   const answers = { ...state.answers }
   for (const k of Object.keys(answers)) if (k.startsWith(setId + ':')) delete answers[k]
@@ -101,7 +116,8 @@ function clearSet(setId: string) {
 /* ───────────── overview at the top of the page ───────────── */
 
 export function QuizOverview() {
-  const { answers, filter } = useQuiz()
+  const { answers, filter, revealed } = useQuiz()
+  const allRevealed = revealed.size === SETS.length
   const all = SETS.map((x) => score(x, answers))
   const done = all.reduce((a, b) => a + b.done, 0)
   const right = all.reduce((a, b) => a + b.right, 0)
@@ -134,10 +150,17 @@ export function QuizOverview() {
             ))}
           </div>
           <button
+            className={`${s.ghost} ${allRevealed ? s.on : ''}`}
+            aria-pressed={allRevealed}
+            onClick={() => revealAll(!allRevealed)}
+          >
+            {allRevealed ? 'ซ่อนเฉลย' : 'เฉลยทุกข้อ'}
+          </button>
+          <button
             className={s.ghost}
             disabled={done === 0}
             onClick={() => {
-              if (confirm('ล้างคำตอบทุกชุด?')) set({ answers: {}, filter: 'all', visible: null })
+              if (confirm('ล้างคำตอบทุกชุด?')) set({ answers: {}, filter: 'all', visible: null, revealed: new Set() })
             }}
           >
             ล้างทั้งหมด
@@ -181,6 +204,7 @@ export function QuizSet({ id, standalone = false }: { id: string; standalone?: b
   if (!qs) return <p className="small">[ไม่พบชุด {id}]</p>
   const sc = score(qs, answers)
   const shown = visible ? qs.questions.filter((q) => visible.has(qKey(id, q.n))) : qs.questions
+  const reveal = quiz.revealed.has(id)
 
   return (
     <div className={s.set} id={`quiz-${id}`}>
@@ -190,6 +214,9 @@ export function QuizSet({ id, standalone = false }: { id: string; standalone?: b
         </span>
         <span className={s.setScore}>
           ถูก {sc.right}/{sc.total}
+          <button className={`${s.ghost} ${reveal ? s.on : ''}`} aria-pressed={reveal} onClick={() => toggleReveal(id)}>
+            {reveal ? 'ซ่อนเฉลย' : 'เฉลยชุดนี้'}
+          </button>
           {sc.done > 0 && (
             <button className={s.ghost} onClick={() => clearSet(id)}>
               ทำชุดนี้ใหม่
@@ -201,26 +228,29 @@ export function QuizSet({ id, standalone = false }: { id: string; standalone?: b
         <p className={s.empty}>{filter === 'wrong' ? 'ไม่มีข้อที่ตอบผิดในชุดนี้ 🎉' : 'ทำครบทุกข้อในชุดนี้แล้ว'}</p>
       )}
       {shown.map((q) => (
-        <QuestionCard key={q.n} setId={id} q={q} pick={answers[qKey(id, q.n)]} />
+        <QuestionCard key={q.n} setId={id} q={q} pick={answers[qKey(id, q.n)]} reveal={reveal} />
       ))}
     </div>
   )
 }
 
-function QuestionCard({ setId, q, pick }: { setId: string; q: Question; pick: number | undefined }) {
+function QuestionCard({ setId, q, pick, reveal }: { setId: string; q: Question; pick: number | undefined; reveal: boolean }) {
   const answered = pick !== undefined
+  /** answer shown only because the whole set is revealed (nothing saved) */
+  const peek = !answered && reveal
+  const shown = answered || peek
   const [zoom, setZoom] = useState<string | null>(null)
   const choose = (i: number) => {
-    if (answered) return
+    if (shown) return
     set({ answers: { ...state.answers, [qKey(setId, q.n)]: i } })
   }
-  const status = !answered ? '' : pick === -1 ? s.revealed : isRight(q, pick) ? s.right : s.wrong
+  const status = !shown ? '' : peek || pick === -1 ? s.revealed : isRight(q, pick) ? s.right : s.wrong
 
   return (
     <div className={`${s.card} ${status}`}>
       <div className={s.qNo}>
         ข้อ {q.n}
-        {answered && <span className={s.verdict}>{pick === -1 ? 'ดูเฉลย' : isRight(q, pick) ? '✓ ถูก' : '✗ ผิด'}</span>}
+        {shown && <span className={s.verdict}>{peek ? 'เฉลย' : pick === -1 ? 'ดูเฉลย' : isRight(q, pick) ? '✓ ถูก' : '✗ ผิด'}</span>}
       </div>
       <div className={s.qText}>
         {q.parts.map((html, i) => (
@@ -243,16 +273,16 @@ function QuestionCard({ setId, q, pick }: { setId: string; q: Question; pick: nu
       <div className={s.choices}>
         {q.choices.map((c, i) => {
           const correct = q.answer.includes(i)
-          const cls = !answered ? '' : correct ? s.cRight : i === pick ? s.cWrong : s.cDim
+          const cls = !shown ? '' : correct ? s.cRight : i === pick ? s.cWrong : s.cDim
           return (
-            <button key={i} className={`${s.choice} ${cls}`} onClick={() => choose(i)} disabled={answered && !correct && i !== pick}>
+            <button key={i} className={`${s.choice} ${cls}`} onClick={() => choose(i)} disabled={shown && !correct && i !== pick}>
               <span className={s.letter}>{LETTERS[i]}</span>
               <span>{c}</span>
             </button>
           )
         })}
       </div>
-      {answered && q.explain && (
+      {shown && q.explain && (
         <div className={s.explain}>
           <span className={s.explainTag}>เฉลยละเอียด</span>
           <div dangerouslySetInnerHTML={{ __html: q.explain }} />
@@ -264,7 +294,9 @@ function QuestionCard({ setId, q, pick }: { setId: string; q: Question; pick: nu
         </div>
       )}
       <div className={s.cardFoot}>
-        {!answered ? (
+        {peek ? (
+          q.answer.length > 1 && <span className={s.muted}>ข้อนี้ระบบรับได้ {q.answer.length} คำตอบ</span>
+        ) : !answered ? (
           <button className={s.ghost} onClick={() => choose(-1)}>
             ดูเฉลย
           </button>

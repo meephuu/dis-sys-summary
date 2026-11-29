@@ -16,6 +16,11 @@
 .ghost:hover:not(:disabled) {
   border-color: var(--accent);
 }
+.ghost.on {
+  border-color: var(--tip);
+  color: var(--tip);
+  font-weight: 600;
+}
 .ghost:disabled {
   opacity: 0.4;
   cursor: default;
